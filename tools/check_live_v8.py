@@ -75,7 +75,8 @@ def main():
               if (dx > 0.4 && dy > 0.4) hit++;
             });
             const cx = (r.left+r.right)/2;
-            others.forEach(o => { const dy = Math.min(r.bottom,o.bottom)-Math.max(r.top,o.top);
+            const nhs = [...svg.querySelectorAll('.nh')].map(el => el.getBoundingClientRect());
+            nhs.forEach(o => { const dy = Math.min(r.bottom,o.bottom)-Math.max(r.top,o.top);
               if (dy >= -2) minGap = Math.min(minGap, Math.abs((o.left+o.right)/2 - cx)); });
           });
           const sp = window.__bogey.staff.geo.sp;
