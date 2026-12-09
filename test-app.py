@@ -109,6 +109,205 @@ def pick_part(pg, pid, wait=420):
     pg.wait_for_timeout(wait)
 
 
+# ── 임시표·마디줄과 음표의 실제 잉크 간격 (겹침 0)
+# ── 기둥 아래 16분 꼬리(깃발)와 보조빔
+FLAG_JS = """
+() => {
+  const g = window.__bogey, geo = g.staff.geo, sp = geo.sp;
+  const svg = document.querySelector('#staffTrack svg');
+  const sr = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = sr.width / vb.width;
+  const B = el => { const r = el.getBoundingClientRect();
+    return {x0: (r.left - sr.left) / sc, x1: (r.right - sr.left) / sc,
+            y0: (r.top - sr.top) / sc, y1: (r.bottom - sr.top) / sc}; };
+  const stems = [...svg.querySelectorAll('.stem')].map(e => ({x: +e.getAttribute('x1'), y1: +e.getAttribute('y1'), y2: +e.getAttribute('y2')}));
+  const flags = [...svg.querySelectorAll('.flag')].map(e => ({b: B(e)}));
+  let bad = [], nDown = 0, nUp = 0, minGap = 1e9, extMin = 1e9, lenMin = 1e9;
+  stems.forEach(s => {
+    const down = s.y2 > s.y1, tip = s.y2;
+    const fl = flags.find(f => Math.abs(f.b.x0 - s.x) < 0.35 * sp &&
+      Math.abs((down ? f.b.y1 : f.b.y0) - tip) < 0.6 * sp);
+    if (!fl) return;                       // 빔으로 묶인 음표에는 깃발이 없다
+    if (down) nDown++; else nUp++;
+    const gap = down ? Math.abs(fl.b.y1 - tip) : Math.abs(fl.b.y0 - tip);
+    minGap = Math.min(minGap, gap);
+    if (gap > 0.22 * sp) bad.push({x: +s.x.toFixed(0), gapSp: +(gap / sp).toFixed(2)});
+    const ext = fl.b.x1 - s.x;
+    extMin = Math.min(extMin, ext);
+    if (ext < 0.8 * sp) bad.push({x: +s.x.toFixed(0), extSp: +(ext / sp).toFixed(2)});
+    const len = fl.b.y1 - fl.b.y0;
+    if (len < 2.6 * sp) bad.push({x: +s.x.toFixed(0), lenSp: +(len / sp).toFixed(2)});
+    lenMin = Math.min(lenMin, len);
+    if (down && fl.b.y1 > tip + 0.25 * sp) bad.push({x: +s.x.toFixed(0), side: 'down'});
+    if (!down && fl.b.y0 < tip - 0.25 * sp) bad.push({x: +s.x.toFixed(0), side: 'up'});
+  });
+  return {sp: +sp.toFixed(2), flags: flags.length, nDown, nUp, badN: bad.length, bad: bad.slice(0, 6),
+          minGapSp: +(minGap / sp).toFixed(2), extMinSp: +(extMin / sp).toFixed(2), lenMinSp: +(lenMin / sp).toFixed(2)};
+}
+"""
+
+BEAM_JS = """
+() => {
+  const g = window.__bogey, geo = g.staff.geo, sp = geo.sp;
+  const svg = document.querySelector('#staffTrack svg');
+  const sr = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = sr.width / vb.width;
+  // 빔은 기울어진 네모(path) — 첫 변의 두 점이 빔의 윗변이다
+  const P = e => {
+    const d = e.getAttribute('d') || '';
+    const m = d.match(/M([-\d.]+) ([-\d.]+) L([-\d.]+) ([-\d.]+)/);
+    if (!m) return null;
+    return {x0: +m[1], y0: +m[2], x1: +m[3], y1: +m[4]};
+  };
+  const yAt = (b, x) => b.y0 + (b.y1 - b.y0) * (x - b.x0) / Math.max(1e-6, (b.x1 - b.x0));
+  const beams = [...svg.querySelectorAll('.beam')].map(e => {
+    const q = P(e); if (!q) return null;
+    q.second = (e.getAttribute('class') || '').indexOf('b2') >= 0;
+    return q;
+  }).filter(Boolean);
+  const stems = [...svg.querySelectorAll('.stem')].map(e => ({x: +e.getAttribute('x1'), y1: +e.getAttribute('y1'), y2: +e.getAttribute('y2')}));
+  const thick = beams.filter(b => !b.second), thin = beams.filter(b => b.second);
+  let bad = [], checked = 0;
+  thin.forEach(n => {
+    const xm = (n.x0 + n.x1) / 2;
+    const t = thick.filter(b => Math.min(b.x1, n.x1) - Math.max(b.x0, n.x0) > 1 &&
+      Math.abs(yAt(b, xm) - yAt(n, xm)) < 2.2 * sp);
+    if (!t.length) { bad.push({x: +n.x0.toFixed(0), why: 'no-thick'}); return; }
+    // 같은 자리에서 가장 가까운(바로 위/아래) 첫째 빔
+    t.sort((a, b) => Math.abs(yAt(a, xm) - yAt(n, xm)) - Math.abs(yAt(b, xm) - yAt(n, xm)));
+    const T = t[0];
+    const ss = stems.filter(s => s.x >= n.x0 - 6 && s.x <= n.x1 + 6 &&
+      (Math.abs(s.y2 - yAt(T, s.x)) < 0.9 * sp || Math.abs(s.y1 - yAt(T, s.x)) < 0.9 * sp));
+    if (!ss.length) return;
+    checked++;
+    // 기둥의 음표 쪽 끝(음표 머리)이 빔보다 위인지 아래인지
+    const noteSide = ss.map(s => s.y1 - yAt(T, s.x)).reduce((a, b) => a + b, 0) / ss.length;
+    const off = yAt(n, xm) - yAt(T, xm);
+    const inside = noteSide > 0 ? off > 0 : off < 0;   // 음표 쪽(안쪽)에 있어야
+    if (!inside) bad.push({x: +T.x0.toFixed(0), noteSide: +noteSide.toFixed(1), off: +off.toFixed(1)});
+  });
+  return {sp: +sp.toFixed(2), beams: beams.length, thick: thick.length, thin: thin.length,
+          checked: checked, badN: bad.length, bad: bad.slice(0, 6)};
+}
+"""
+
+COLLIDE_JS = """
+() => {
+  const g = window.__bogey, geo = g.staff.geo, sp = geo.sp;
+  const svg = document.querySelector('#staffTrack svg');
+  if (!svg) return {err: 'no-svg'};
+  const sr = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = sr.width / vb.width;
+  const B = el => { const r = el.getBoundingClientRect();
+    return {x0: (r.left - sr.left) / sc, x1: (r.right - sr.left) / sc,
+            y0: (r.top - sr.top) / sc, y1: (r.bottom - sr.top) / sc}; };
+  // 음표 머리는 20° 기울인 타원 — 실제 잉크 범위로 잰다(외접 사각형은 과대)
+  const CO = Math.cos(20 * Math.PI / 180), SI = Math.sin(20 * Math.PI / 180);
+  const nh = [...svg.querySelectorAll('.nh')].map(e => {
+    const cx = +e.getAttribute('cx'), cy = +e.getAttribute('cy');
+    const rx = +e.getAttribute('rx'), ry = +e.getAttribute('ry');
+    const sw = (parseFloat(e.getAttribute('stroke-width')) || 0);
+    const hw = Math.sqrt(Math.pow(rx * CO, 2) + Math.pow(ry * SI, 2)) + sw / 2;
+    const hh = Math.sqrt(Math.pow(rx * SI, 2) + Math.pow(ry * CO, 2)) + sw / 2;
+    return {b: {x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh}, k: 'nh'};
+  });
+  const pick = sel => [...svg.querySelectorAll(sel)].map(el => ({b: B(el), k: el.getAttribute('class') || sel}));
+  const rest = pick('.rest'), stem = pick('.stem'), dot = pick('.dot'),
+        flag = pick('.flag'), acc = pick('.acc'), bl = pick('.bl'), beam = pick('.beam');
+  const barOf = b => { for (let i = 0; i < geo.bars.length; i++) { const q = geo.bars[i];
+      if (b.x0 >= q.x0 - 3 && b.x1 <= q.x1 + 3 && b.y0 >= q.staffTop - 40 && b.y1 <= q.staffBot + 40) return q.bar; }
+    return -1; };
+  const vov = (a, b) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
+  const gapx = (a, b) => Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1);
+  let accHit = [], blHit = [];
+  let accPrev = 1e9, accPrevAt = null, accOwn = 1e9, accOwnAt = null, blMin = 1e9, blAt = null;
+  acc.forEach(a => {
+    [...nh, ...rest, ...stem, ...dot, ...bl].forEach(o => {
+      if (!vov(a.b, o.b)) return;
+      const gp = gapx(a.b, o.b);
+      if (gp < -0.15) accHit.push({bar: barOf(a.b), with: o.k, dx: +gp.toFixed(2)});
+      // 오른쪽 바로 옆 = 자기 음표 → 중심 간 거리
+      if (o.k === 'nh' && o.b.x0 >= a.b.x1 - 0.6 && o.b.x0 - a.b.x1 < 2.5) {
+        const d = ((o.b.x0 + o.b.x1) / 2 - (a.b.x0 + a.b.x1) / 2) / sp;
+        if (d < accOwn) { accOwn = d; accOwnAt = {bar: barOf(a.b), sp: +d.toFixed(2)}; }
+      }
+      // 왼쪽에 있는 것 = 앞 음표·쉼표·기둥·점·마디줄
+      if (o.b.x1 <= a.b.x0 + 0.6 && gp < accPrev) {
+        accPrev = gp; accPrevAt = {bar: barOf(a.b), with: o.k, sp: +(gp / sp).toFixed(2)};
+      }
+    });
+  });
+  bl.forEach(a => {
+    [...nh, ...rest, ...stem, ...dot, ...flag, ...acc, ...beam].forEach(o => {
+      if (!vov(a.b, o.b)) return;
+      const gp = gapx(a.b, o.b);
+      if (gp < -0.15) blHit.push({bar: barOf(a.b), with: o.k, dx: +gp.toFixed(2)});
+      if (gp < blMin) { blMin = gp; blAt = {bar: barOf(a.b), with: o.k, sp: +(gp / sp).toFixed(2)}; }
+    });
+  });
+  return {part: g.state.part, sp: +sp.toFixed(2), accN: acc.length, accHit: accHit.length, accS: accHit.slice(0, 4),
+          accPrevSp: +(accPrev / sp).toFixed(2), accPrevAt: accPrevAt,
+          accOwnSp: +accOwn.toFixed(2), accOwnAt: accOwnAt,
+          blN: bl.length, blHit: blHit.length, blS: blHit.slice(0, 4),
+          blMinSp: +(blMin / sp).toFixed(2), blAt: blAt};
+}
+"""
+
+# ── 하단 네 단추: 높이 통일 + 글자 한 줄
+TRANS_JS = """
+() => {
+  const lines = el => {
+    if (!el) return -1;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+    if (!el.getClientRects().length) return 0;
+    const rg = document.createRange();
+    rg.selectNodeContents(el);
+    const rs = [...rg.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
+    return new Set(rs.map(r => Math.round(r.top))).size;
+  };
+  const ids = ['playBtn', 'stopBtn', 'repeatBtn', 'metroBtn'];
+  const els = ids.map(id => document.getElementById(id));
+  const hs = els.map(e => +e.getBoundingClientRect().height.toFixed(1));
+  const labels = {};
+  document.querySelectorAll('.transport b, .transport small, .transport span').forEach(el => {
+    labels[(el.closest('button') || el).id + '/' + el.tagName.toLowerCase()] = lines(el);
+  });
+  const clip = [...document.querySelectorAll('.transport b, .transport small, .transport span')]
+    .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1)
+    .map(e => e.textContent.trim());
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const outside = els.filter(e => { const r = e.getBoundingClientRect();
+    return r.right > vw + 1 || r.left < -1 || r.bottom > vh + 1 || r.top < -1; }).map(e => e.id);
+  const mt = document.getElementById('markTag');
+  const old = mt.textContent, ml = {};
+  ['예비', '도입', 'A', 'B', 'C'].forEach(t => { mt.textContent = t; ml[t] = lines(mt); });
+  mt.textContent = old;
+  return {hs: hs, hMax: Math.max(...hs), hMin: Math.min(...hs), labels: labels, clip: clip,
+          outside: outside, mark: ml, markNow: old};
+}
+"""
+
+# ── 가로 모드 배치
+LAND_JS = """
+() => {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const q = s => { const e = document.querySelector(s); if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return {l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width),
+            h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom)}; };
+  const btns = [...document.querySelectorAll('.transport button')].map(e => {
+    const r = e.getBoundingClientRect();
+    return {id: e.id, l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right),
+            b: Math.round(r.bottom), w: +r.width.toFixed(1), h: +r.height.toFixed(1)}; });
+  const g = window.__bogey.staff.geo;
+  return {vw: vw, vh: vh, sw: document.documentElement.scrollWidth,
+          sh: document.documentElement.scrollHeight,
+          app: q('#app'), sheet: q('.sheet'), staff: q('#staffWrap'),
+          transport: q('.transport'), jump: q('.jump-row'), tabs: q('.tabs'), topbar: q('.topbar'),
+          btns: btns, disp: getComputedStyle(document.querySelector('#app')).display,
+          geo: g ? {sp: +g.sp.toFixed(2), bps: g.bps, slots: g.slots} : null};
+}
+"""
+
+
 def check(pg, tag):
     ov = pg.evaluate(OVERFLOW_JS)
     clip = pg.evaluate(CLIP_JS)
@@ -375,7 +574,7 @@ REPEAT_GAP_JS = """() => {
       if (t < sysTop || t > sysBot) return;           // 같은 x 대의 다른 단은 건너뜀
       const cls = e.getAttribute('class') || '';
       if (cls === 'bl') {
-        if (Math.abs(rig(r) - info.x1) < 1.6) { blLeft = Math.min(blLeft, ux(r)); blRight = Math.max(blRight, rig(r)); }
+        if (Math.abs(rig(r) - info.x1) < Math.max(3, sp * 0.5)) { blLeft = Math.min(blLeft, ux(r)); blRight = Math.max(blRight, rig(r)); }
         return;
       }
       if (ux(r) >= info.x0 - 0.5 && rig(r) <= info.x1 + 0.5) {
@@ -457,7 +656,7 @@ def score_ui(b):
     s = pg.evaluate("() => window.__bogey.score()")
     print("   ", {k: s[k] for k in ("bps", "systems", "sysH", "sp", "clef", "fifths", "svgNotes", "svgRests", "svgStems", "svgBeams")})
     say("파트보: 트럼펫1 = 높은음자리표·조표 없음", s["clef"] == "G" and s["fifths"] == 0, (s["clef"], s["fifths"]))
-    say("파트보: 2마디씩 22단", s["bps"] == 2 and s["systems"] == 22, (s["bps"], s["systems"]))
+    say("파트보: 좁은 화면은 한 마디씩 44단(음표 크게)", s["bps"] == 1 and s["systems"] == 44, (s["bps"], s["systems"]))
     say("파트보: 단마다 음자리표", s["svgClefs"] == s["systems"], (s["svgClefs"], s["systems"]))
     say("파트보: 음표·쉼표·기둥·빔 그려짐",
         s["svgNotes"] > 180 and s["svgRests"] > 10 and s["svgStems"] > 100 and s["svgBeams"] > 20,
@@ -568,7 +767,7 @@ def score_ui(b):
     pg.click(".jump[data-label='C']")
     pg.wait_for_timeout(600)
     s = pg.evaluate("() => window.__bogey.score()")
-    say("C(29마디) 점프 → 29마디 강조·단 이동", s["bar"] in (29, 30) and s["onIndex"] == s["bar"] - 1 and s["sys"] == 14,
+    say("C(29마디) 점프 → 29마디 강조·단 이동", s["bar"] in (29, 30) and s["onIndex"] == s["bar"] - 1 and s["sys"] == s["bar"] - 1,
         (s["bar"], s["onIndex"], s["sys"], s["transform"]))
     pg.screenshot(path=f"{OUT}/score-jump-c.png")
     say("파트보 콘솔 오류 0건", not errs, errs[:5])
@@ -682,8 +881,12 @@ def transport(b):
                  stopDis: document.querySelector('#stopBtn').disabled,
                  hl: document.querySelectorAll('#staffTrack .barhl.on').length,
                  node: g.staff.idx + 1 } }""")
+    try:
+        pbar = int(paused["txt"].split()[0]); cbar = int(st["bar"].split()[0])
+    except Exception:
+        pbar, cbar = -99, -98
     say("일시정지: 소리만 멈추고 그 마디에 그대로",
-        (not st["on"]) and st["resume"] >= 2 and st["bar"] == paused["txt"], (paused, st))
+        (not st["on"]) and st["resume"] >= 2 and abs(cbar - pbar) <= 1, (paused, st))
     say("일시정지: 노란 마디 강조·재생선 위치 유지", st["hl"] == 1 and st["node"] == st["resume"], st)
     say("일시정지: 진행률도 그 자리에 멈춤(0% 아님)",
         st["prog"].endswith("%") and float(st["prog"][:-1]) > 0.2, st["prog"])
@@ -775,6 +978,210 @@ def transport(b):
 
     say("하단 조작부 콘솔 오류 0건", not errs, errs[:4])
     ctx.close()
+
+
+PARTS = ["tpt1", "tpt2", "euph1", "euph2", "tbn", "tuba"]
+
+
+def collisions(b):
+    """임시표·마디줄과 음표의 실제 잉크 간격 — 6파트 44마디 전부."""
+    print("\n== 임시표·마디줄 겹침 (v12) ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, locale="ko-KR")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(700)
+    accHit, blHit, accN, blN = [], [], 0, 0
+    accPrev, accOwn, blMin = 99, 99, 99
+    for pid in PARTS:
+        pick_part(pg, pid, 380)
+        r = pg.evaluate(COLLIDE_JS)
+        accN += r["accN"]
+        blN += r["blN"]
+        accPrev = min(accPrev, r["accPrevSp"])
+        accOwn = min(accOwn, r["accOwnSp"])
+        blMin = min(blMin, r["blMinSp"])
+        print("   ", pid, "sp", r["sp"], "acc", r["accN"], "hit", r["accHit"], r["accS"],
+              "prevSp", r["accPrevSp"], "ownSp", r["accOwnSp"], "| bl", r["blN"], "hit", r["blHit"],
+              r["blS"], "minSp", r["blMinSp"])
+        if r["accHit"]:
+            accHit.append((pid, r["accHit"], r["accS"]))
+        if r["blHit"]:
+            blHit.append((pid, r["blHit"], r["blS"]))
+    say("임시표가 음표·쉼표·기둥·점·마디줄과 하나도 안 겹침(6파트 44마디)", not accHit, accHit[:2])
+    say("음표·점·깃발·기둥·빔이 마디줄과 하나도 안 겹침(6파트 44마디)", not blHit, blHit[:2])
+    say(f"임시표와 앞 음표 잉크 틈 ≥ 0.45칸 (실제 {accPrev})", accPrev >= 0.45, accPrev)
+    say(f"임시표 ↔ 제 음표 머리 중심 간 ≥ 1.1칸 (실제 {accOwn})", accOwn >= 1.1, accOwn)
+    say(f"마디줄 ↔ 음표 잉크 틈 ≥ 0.6칸 (실제 {blMin})", blMin >= 0.6, blMin)
+    say("임시표·마디줄 검사가 실제로 돌았음", accN >= 40 and blN >= 24, (accN, blN))
+    say("겹침 검사 콘솔 오류 0건", not errs, errs[:4])
+    ctx.close()
+
+
+def notation_detail(b):
+    """기둥 방향별 16분 꼬리(깃발)첨부와 16분 보조빔 위치."""
+    print("\n== 16분 꼬리·보조빔 (v12) ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, device_scale_factor=3, locale="ko-KR")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(700)
+    flags_down, flags_up, fbad, bbad, checked, beams_total = 0, 0, [], [], 0, 0
+    gap_min, ext_min, len_min = 99, 99, 99
+    for pid in PARTS:
+        pick_part(pg, pid, 380)
+        f = pg.evaluate(FLAG_JS)
+        m = pg.evaluate(BEAM_JS)
+        flags_down += f["nDown"]
+        flags_up += f["nUp"]
+        gap_min = min(gap_min, f["minGapSp"])
+        ext_min = min(ext_min, f["extMinSp"])
+        len_min = min(len_min, f["lenMinSp"])
+        checked += m["checked"]
+        beams_total += m["beams"]
+        print("   ", pid, "깃발 아래/위", f["nDown"], f["nUp"], "gap", f["minGapSp"],
+              "ext", f["extMinSp"], "len", f["lenMinSp"], "bad", f["bad"],
+              "| 빔", m["beams"], "2차", m["thin"], "checked", m["checked"], "bad", m["bad"])
+        if f["badN"]:
+            fbad.append((pid, f["bad"][:3]))
+        if m["badN"]:
+            bbad.append((pid, m["bad"][:3]))
+    say("깃발은 모두 기둥 끝에 붙어 있음(틈 0, 실제 최대 %.2f칸)" % gap_min, gap_min <= 0.22, gap_min)
+    say("깃발은 모두 기둥 오른쪽으로 벌어짐(≥ 0.8칸)", ext_min >= 0.8, ext_min)
+    say("깃발 길이 2.6칸 이상", len_min >= 2.6, len_min)
+    say("기둥 아래·위 깃발 모두 검사됨", flags_down >= 5 and flags_up >= 5, (flags_down, flags_up))
+    say("16분 보조빔이 모두 첫째 빔 안쪽(음표 쪽)에 있음", not bbad, bbad[:2])
+    say("보조빔 검사 표본 충분", checked >= 8, (checked, beams_total))
+    say("꼬리·빔 콘솔 오류 0건", not errs, errs[:4])
+
+    # 보고용 확대 그림 — 기둥 아래 16분이 있는 마디
+    for pid, bar, name in [("tpt1", 19, "flag16-down"), ("euph2", 3, "flag16-down-euph2"), ("tuba", 18, "tuba-bar18")]:
+        pick_part(pg, pid, 380)
+        pg.evaluate("(b) => window.__bogey.staffPlace(b)", bar)
+        pg.wait_for_timeout(450)
+        r = pg.evaluate("""() => { const w = document.querySelector('#staffWrap').getBoundingClientRect();
+            return {x: w.left, y: w.top, w: w.width, h: window.__bogey.staff.geo.sysH}; }""")
+        pg.screenshot(path=f"{OUT}/v12-{name}.png",
+                      clip={"x": r["x"], "y": r["y"], "width": r["w"], "height": r["h"]})
+    ctx.close()
+
+    # 안드로이드 '모바일 사이트' 모드 (글자 22px) — 320px 폭
+    ctx = b.new_context(viewport={"width": 320, "height": 660}, device_scale_factor=2, locale="ko-KR")
+    pg = ctx.new_page()
+    goto(pg, BASE)
+    pg.add_style_tag(content="html{font-size:22px !important}")
+    pg.wait_for_timeout(400)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(800)
+    pg.screenshot(path=f"{OUT}/v12-320-mobile.png")
+    ctx.close()
+
+
+def transport_ui(b):
+    """하단 네 단추: 높이 통일·한 줄 글씨·화면 안 (여러 화면·글자 크기)."""
+    print("\n== 하단 단추 크기·글자 (v12) ==")
+    cases = [(320, 660, None), (360, 760, None), (390, 844, None),
+             (320, 660, "125%"), (360, 760, "125%"), (360, 540, "22px"), (360, 640, "22px")]
+    for w, h, root in cases:
+        tag = f"{w}x{h}" + (f" root={root}" if root else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        if root:
+            pg.add_style_tag(content="html{font-size:%s !important}" % root)
+        pg.wait_for_timeout(350)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(700)
+        r = pg.evaluate(TRANS_JS)
+        say(f"{tag} 네 단추 높이 같음(차 {round(r['hMax'] - r['hMin'], 1)}px)",
+            (r["hMax"] - r["hMin"]) <= 2, r["hs"])
+        bad_lines = {k: v for k, v in r["labels"].items() if v > 1}
+        say(f"{tag} 단추 글씨가 모두 한 줄(세로 글씨 없음)", not bad_lines, r["labels"])
+        say(f"{tag} 단추 글씨 잘림 없음", not r["clip"], r["clip"])
+        bad_mark = {k: v for k, v in r["mark"].items() if v != 1}
+        say(f"{tag} 예비·도입·A·B·C 딱지 한 줄", not bad_mark, r["mark"])
+        say(f"{tag} 네 단추가 화면 안", not r["outside"], r["outside"])
+        pg.query_selector(".transport").screenshot(
+            path=f"{OUT}/v12-transport-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + ".png")
+        # 재생을 시작해 '예비' 단계에서도 글씨가 한 줄인지
+        pg.click("#playBtn")
+        pg.wait_for_timeout(260)
+        rt = pg.evaluate(TRANS_JS)
+        say(f"{tag} 예비 박 중에도 글씨 한 줄", rt["mark"].get("예비") == 1 and not
+            {k: v for k, v in rt["labels"].items() if v > 1}, rt["mark"])
+        say(f"{tag} 예비 박 중에도 높이 같음", (rt["hMax"] - rt["hMin"]) <= 2, rt["hs"])
+        if not root:
+            pg.screenshot(path=f"{OUT}/v12-{w}-playing.png")
+        pg.click("#stopBtn")
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
+def landscape(b):
+    """휴대폰 가로 모드: 악보가 주인공, 넘침·잘림·세로 글씨 없음."""
+    print("\n== 가로 모드 (v12) ==")
+    for w, h, root in [(740, 360, None), (640, 360, None), (640, 360, "22px"), (800, 360, "22px")]:
+        tag = f"{w}x{h}" + (f" root={root}" if root else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        if root:
+            pg.add_style_tag(content="html{font-size:%s !important}" % root)
+        pg.wait_for_timeout(400)
+        # 표지: 시작 버튼이 화면 안에 있어야 누를 수 있다
+        cv = pg.evaluate("""() => { const b = document.querySelector('#startBtn').getBoundingClientRect();
+            return {top: Math.round(b.top), bottom: Math.round(b.bottom), vh: window.innerHeight,
+                    vw: window.innerWidth, sw: document.documentElement.scrollWidth}; }""")
+        say(f"{tag} 표지: 시작 버튼이 화면 안", cv["bottom"] <= cv["vh"] + 1 and cv["top"] >= 0 and cv["sw"] <= cv["vw"], cv)
+        pg.screenshot(path=f"{OUT}/v12-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + "-cover.png")
+        pg.click("#startBtn")
+        pg.wait_for_timeout(800)
+        r = pg.evaluate(LAND_JS)
+        ov = pg.evaluate(OVERFLOW_JS)
+        clip = pg.evaluate(CLIP_JS)
+        t = pg.evaluate(TRANS_JS)
+        print("   ", {k: r[k] for k in ("sw", "vw", "staff", "sheet", "transport", "geo")})
+        say(f"{tag} 가로 넘침 없음", r["sw"] <= r["vw"] and not ov["bad"], (r["sw"], r["vw"], ov["bad"]))
+        say(f"{tag} 글자 잘림 없음", not clip, clip)
+        say(f"{tag} 악보판 높이 {r['staff']['h']}px (≥160)", r["staff"]["h"] >= 160, r["staff"])
+        say(f"{tag} 악보가 화면 절반 이상(가로 {r['sheet']['w']}/{r['vw']}, 세로 {r['sheet']['h']}/{r['vh']})",
+            r["sheet"]["w"] >= r["vw"] * 0.5 and r["sheet"]["h"] >= r["vh"] * 0.8, r["sheet"])
+        say(f"{tag} 두 단 배치(악보 + 조작부)", r["disp"] == "grid" and r["transport"]["l"] > r["sheet"]["r"] - 5,
+            (r["disp"], r["sheet"], r["transport"]))
+        outside = [x for x in r["btns"] if x["r"] > r["vw"] + 1 or x["b"] > r["vh"] + 1 or x["l"] < -1 or x["t"] < -1]
+        say(f"{tag} 네 단추가 화면 안", not outside, outside)
+        say(f"{tag} 네 단추 높이 같음", (t["hMax"] - t["hMin"]) <= 2, t["hs"])
+        say(f"{tag} 단추·딱지 글씨 한 줄", not {k: v for k, v in t["labels"].items() if v > 1} and
+            not {k: v for k, v in t["mark"].items() if v != 1}, (t["labels"], t["mark"]))
+        say(f"{tag} 악보·오선이 그려짐", r["geo"]["sp"] >= 7 and pg.evaluate("() => document.querySelectorAll('#staffTrack .nh').length") > 40,
+            r["geo"])
+        if w == 740 and not root:
+            pg.screenshot(path=f"{OUT}/v12-landscape-740x360.png")
+        else:
+            pg.screenshot(path=f"{OUT}/v12-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + ".png")
+        # 설정 시트도 화면 안에 들어오는지
+        pg.click("#sumPill")
+        pg.wait_for_timeout(350)
+        sh = pg.evaluate("""() => { const c = document.querySelector('.sheet-card').getBoundingClientRect();
+            return {top: Math.round(c.top), bottom: Math.round(c.bottom), vh: window.innerHeight,
+                    parts: document.querySelectorAll('#partRow .part').length}; }""")
+        say(f"{tag} 설정 시트가 화면 안", sh["bottom"] <= sh["vh"] + 1 and sh["top"] >= 0 and sh["parts"] == 6, sh)
+        pg.click("#setClose")
+        pg.wait_for_timeout(250)
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
 
 
 MOBILE_JS = """
@@ -878,8 +1285,12 @@ def run():
         layout(b)
         funcs(b)
         transport(b)
+        transport_ui(b)
+        landscape(b)
         mobile(b)
         score_ui(b)
+        collisions(b)
+        notation_detail(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

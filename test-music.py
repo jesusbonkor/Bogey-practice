@@ -183,8 +183,9 @@ def main():
             (a["bar"], a["playhead"][0], b2["playhead"][0]))
         ok = wait_until("() => window.__bogey.score().bar >= 3")
         c = pg.evaluate("() => window.__bogey.score()")
-        say("2마디 지나면 다음 단으로 자동 넘김", ok and c["sys"] == 1 and "-" in c["transform"],
-            (c["bar"], c["sys"], c["transform"]))
+        # 한 단에 bps마디씩 — 마디가 바뀌면 그 마디가 있는 단으로 넘어간다
+        say("마디가 바뀌면 다음 단으로 자동 넘김", ok and c["sys"] == (c["bar"] - 1) // max(1, c["bps"]) and "-" in c["transform"],
+            (c["bar"], c["sys"], c["bps"], c["transform"]))
         say("지금 마디가 파트보에서 강조됨", c["onIndex"] == c["bar"] - 1, (c["onIndex"], c["bar"]))
         pg.screenshot(path="/workspace/work/bogey-practice-web/shots/score-playing.png")
 
@@ -194,7 +195,8 @@ def main():
         ok = wait_until("() => window.__bogey.score().bar === 3")
         r = pg.evaluate("() => window.__bogey.score()")
         say("도돌이(18→3) 때 파트보도 3마디 단으로 되돌아감",
-            ok and r["bar"] == 3 and r["sys"] == 1 and r["onIndex"] == 2, (r["bar"], r["sys"], r["onIndex"]))
+            ok and r["bar"] == 3 and r["sys"] == (3 - 1) // max(1, r["bps"]) and r["onIndex"] == 2,
+            (r["bar"], r["sys"], r["bps"], r["onIndex"]))
         pg.evaluate("() => window.__bogey.stop(true)")
 
         # ── 전체 연습 반복(회차): 1회차가 끝나면 이음매 없이 2회차 1마디로

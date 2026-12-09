@@ -16,6 +16,89 @@
   }
   function n1(v) { return Math.round(v * 10) / 10; }
 
+  /* ─────────── 잉크 폭 (오선 칸 단위) ───────────
+     마디줄·임시표에 음표가 닿지 않게 하려면, 실제로 그려지는 글리프의 가로 폭을
+     미리 알아야 한다. 아래 값은 glyphs.js 의 path 를 그대로 재서 잰 값이다. */
+  var NH_X = 0.54;          // 20° 기울인 음표 머리의 가로 반폭 (0.55·0.42 타원)
+  var STEM_X = 0.57;        // 기둥이 서는 쪽 반폭
+  var LEDGE_X = 0.88;       // 덧줄 반폭
+  var DOT_R = 1.22;         // 점 하나의 오른쪽 끝 (x + 0.77 + 0.40 + 여유)
+  var DOT2_R = 1.74;        // 겹점의 오른쪽 끝
+  var FLAG_R = 1.74;        // 홑 8·16분 깃발의 오른쪽 끝 (기둥 0.51 + 글리프 1.22)
+  var ACC_W = { 1: 0.90, 2: 0.81, 3: 0.60 };   // ♯ ♭ ♮ 잉크 폭 (k×0.9 반영)
+  var ACC_NECK = 0.80;      // 임시표 오른쪽 끝과 음표 중심 사이
+  var CLEAR = 0.42;         // 잉크와 잉크 사이 최소 틈
+
+  function accSpan(acc) { return ACC_NECK + (ACC_W[acc] || 0.62); }
+
+  function restBox(d) {         // 쉼표 잉크 반폭 {l,r}
+    if (d >= 8) return { l: 0.57, r: 0.58 };
+    if (d >= 4) return { l: 0.55, r: 0.55 };
+    if (d >= 2) return { l: 0.50, r: 0.50 };
+    return { l: 0.62, r: 0.70 };
+  }
+
+  function evLeft(e) {          // 사건의 왼쪽 잉크 (중심 기준)
+    if (e[0] === 1) return restBox(e[2]).l;
+    var l = NH_X;
+    if (e[4]) l = Math.max(l, accSpan(e[4]));
+    if (e[3] >= 0) l = Math.max(l, STEM_X);          // 기둥 아래로 = 왼쪽
+    if (Math.abs(e[3]) > 4) l = Math.max(l, LEDGE_X);
+    return l;
+  }
+
+  function evRight(e, beamed) { // 사건의 오른쪽 잉크
+    if (e[0] === 1) return restBox(e[2]).r;
+    var r = NH_X;
+    if (e[3] < 0) r = Math.max(r, STEM_X);
+    if (e[2] === 3 || e[2] === 6 || e[2] === 12) r = Math.max(r, DOT_R);
+    if (e[2] === 7) r = Math.max(r, DOT2_R);
+    if (e[2] >= 1 && e[2] <= 2 && !beamed) r = Math.max(r, FLAG_R);  // 홑 8·16분 깃발
+    if (Math.abs(e[3]) > 4) r = Math.max(r, LEDGE_X);
+    return r;
+  }
+
+  function sortEvs(bar) {
+    return bar.slice().sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+  }
+
+  /* 한 박 안에 16분~점8분이 둘 이상이면 빔으로 묶인다 (drawBar 와 같은 규칙) */
+  function beamFlags(evs) {
+    var f = new Array(evs.length), i = 0;
+    while (i < evs.length) {
+      var beat = Math.floor(evs[i][1] / 4), j = i;
+      while (j < evs.length && evs[j][0] === 0 && evs[j][2] >= 1 && evs[j][2] <= 3 &&
+             Math.floor(evs[j][1] / 4) === beat) j++;
+      if (j - i >= 2) for (var q = i; q < j; q++) f[q] = true;
+      i = j > i ? j : i + 1;
+    }
+    return f;
+  }
+
+  function gapNeed(a, b, aBeamed) {
+    // 임시표가 오는 자리는 앞 음표와 넉넉히 띄운다(임시표가 앞 음표에 붙어 보이지 않게)
+    var clear = (b[0] === 0 && b[4]) ? CLEAR + 0.2 : CLEAR;
+    return Math.max(1.62, evRight(a, aBeamed) + evLeft(b) + clear);
+  }
+
+  /* 한 마디가 필요로 하는 가로 폭 — 마디줄 양옆 여백 + 사건 사이 틈 (px) */
+  function barPlan(bar, sp, opt) {
+    var evs = sortEvs(bar || []);
+    var fl = beamFlags(evs);
+    var first = evs[0], last = evs[evs.length - 1];
+    var barL = opt.repeatStart ? 1.42 : 0.14;      // 마디줄 잉크의 오른쪽 끝
+    var barR = opt.repeatEnd ? 1.88 : (opt.final ? 0.84 : 0.14);  // 마디줄 잉크의 왼쪽 끝
+    var padL = Math.max(sp * 1.5, sp * (barL + CLEAR + (first ? evLeft(first) : 0.6)));
+    var rightPad = Math.max(
+      sp * (opt.repeatEnd ? 4.2 : (opt.final ? 3.0 : 1.8)),
+      sp * (barR + CLEAR + (last ? evRight(last, fl[fl.length - 1]) : 0.6))
+    );
+    var gaps = 0;
+    for (var i = 1; i < evs.length; i++) gaps += sp * gapNeed(evs[i - 1], evs[i], fl[i - 1]);
+    return { evs: evs, beamed: fl, padL: padL, rightPad: rightPad,
+             gaps: gaps, req: padL + gaps + rightPad };
+  }
+
   function glyph(name, x, y, k, cls) {
     var d = G[name];
     if (!d) return '';
@@ -29,8 +112,9 @@
     var bars = cfg.bars;
     var firstBarNo = cfg.firstBar || 1;
     var NB = bars.length;
-    var bps = cfg.bps || (W < 430 ? 2 : (W < 640 ? 3 : 4));
-    var slots = cfg.slots || Math.max(2, Math.min(6, Math.floor(H / 80)));
+    var bps = cfg.bps || (W < 420 ? 1 : (W < 620 ? 2 : 3));
+    var slots = cfg.slots || Math.max(2, Math.min(6, Math.floor(H / 100)));
+    if (!cfg.slots && slots === 2 && H >= 260) slots = 3;   // 낮은 가로 화면에서도 세 단은 보이게
     var sysH = H / slots;
     var systems = Math.ceil(NB / bps);
 
@@ -40,7 +124,7 @@
     var keyW = Math.abs(fifths) * 0.6;
     var leftSp = 0.55 + clefW + keyW + 0.45 + timeW + 0.8;   // 첫 단 기준(오선 칸)
     var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 6) / 9.4);
-    sp = Math.max(5.0, Math.min(13.2, sp));
+    sp = Math.max(5.0, Math.min(11.5, sp));
     // 음표가 많은 마디는 음표 머리가 겹치지 않을 만큼 오선 칸을 줄인다
     var maxEv = 0;
     for (var q = 0; q < bars.length; q++) {
@@ -69,6 +153,29 @@
       repeatStarts: cfg.repeatStarts || [], repeatEnds: cfg.repeatEnds || [],
       endings: cfg.endings || []
     };
+
+    // ── 마디마다 필요한 잉크 폭을 확보할 때까지 오선 칸을 줄인다
+    //    (음표·임시표·점·깃발이 마디줄에 닿는 것을 원천적으로 막는다)
+    for (var it = 0; it < 10; it++) {
+      musicL = marginL + leftSp * sp;
+      barW = (W - marginR - musicL) / bps;
+      var worst = 0;
+      for (var q2 = 0; q2 < bars.length; q2++) {
+        var bn = firstBarNo + q2;
+        var pl0 = barPlan(bars[q2], sp, {
+          repeatStart: (cfg.repeatStarts || []).indexOf(bn) >= 0,
+          repeatEnd: (cfg.repeatEnds || []).indexOf(bn) >= 0,
+          final: bn === firstBarNo + NB - 1
+        });
+        if (pl0.req > barW) worst = Math.max(worst, pl0.req / barW);
+      }
+      if (worst <= 1) break;
+      sp = sp / worst * 0.995;
+      if (sp <= 3.9) { sp = 3.9; break; }
+    }
+    musicL = marginL + leftSp * sp;
+    barW = (W - marginR - musicL) / bps;
+    geo.sp = sp; geo.musicL = musicL; geo.barW = barW;
 
     var out = [];
     out.push('<svg class="score-svg" xmlns="http://www.w3.org/2000/svg" width="' + n1(W) + '" height="' + n1(sysH * systems) +
@@ -129,23 +236,21 @@
         var bi = b - firstBarNo;
         var bx0 = musicL + (b - firstBar) * barW;
         var bx1 = bx0 + barW;
-        var padL = Math.max(6, sp * 1.45);
-        // 마디 첫 음에 임시표가 붙으면 그 자리만큼 더 비운다(마디줄에 걸리지 않게)
-        var leadAcc = (bars[bi] || []).some(function (e) { return e[0] === 0 && e[4] && e[1] === 0; });
-        if (leadAcc) padL += sp * 0.95;
-        // 도돌이표(굵은 줄 + 점)가 있는 마디는 그만큼 더
-        if (geo.repeatStarts.indexOf(b) >= 0) padL += sp * 1.5;
-        // 마디 오른쪽: 마디줄 앞에 도돌이표(:‖)나 끝마디줄이 서면 그 잉크 폭만큼
-        // 오른쪽을 비워 마지막 음표 머리·기둥·깃발·점이 절대 닿지 않게 한다
-        var rightPad = Math.max(2.5, sp * 0.7);
+        // 마디줄 양옆 여백은 실제 잉크 폭으로 계산한다 — 첫 사건의 임시표·덧줄,
+        // 마지막 사건의 점·깃발까지 마디줄에 닿지 않게 (barPlan 참고)
         var isRepeatEnd = geo.repeatEnds.indexOf(b) >= 0;
         var isFinalBar = (b === firstBarNo + NB - 1);
-        if (isRepeatEnd) rightPad = Math.max(rightPad, sp * 4.2);   // 점(1.85칸) + 음표 잉크(1.0칸) + 틈
-        else if (isFinalBar) rightPad = Math.max(rightPad, sp * 3.0); // 겹마디줄(0.68칸) + 음표 잉크 + 틈
+        var plan = barPlan(bars[bi], sp, {
+          repeatStart: geo.repeatStarts.indexOf(b) >= 0,
+          repeatEnd: isRepeatEnd,
+          final: isFinalBar
+        });
+        var padL = plan.padL, rightPad = plan.rightPad;
         var usable = Math.max(10, barW - padL - rightPad);
 
         var info = { bar: b, sys: s, x0: bx0, x1: bx1, padL: padL, usable: usable,
-                     midY: midY, staffTop: staffTop, staffBot: staffBot, map: null };
+                     midY: midY, staffTop: staffTop, staffBot: staffBot, map: null,
+                     repeatStart: (geo.repeatStarts.indexOf(b) >= 0) };
 
         out.push('<rect class="barhl" x="' + n1(bx0) + '" y="' + n1(staffTop - sp * 0.5) + '" width="' + n1(barW) +
           '" height="' + n1(4 * sp + sp) + '" rx="' + n1(sp * 0.35) + '"/>');
@@ -249,7 +354,8 @@
     function yOf(step) { return midY - step * sp / 2; }
 
     // ── 위치 배치: 음가가 클수록 넓게
-    var evs = bar.slice().sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+    var evs = sortEvs(bar);
+    var beamFlag = beamFlags(evs);
     var weights = evs.map(function (e, i) {
       var w = 1 + 2.0 * Math.pow(e[2] / 4, 0.62) + (e[0] === 0 && e[4] ? 1.7 : 0);   // 임시표 자리
       // 바로 뒤 음에 임시표가 오면 그 음 앞을 벌려 임시표가 앞 음표와 겹치지 않게 한다
@@ -274,12 +380,9 @@
     (function spread() {
       if (evs.length < 2) return;
       function need(i) {
-        var g = sp * 1.62;                       // 머리 폭(약 1.14칸) + 틈
-        if (evs[i][0] === 0 && evs[i][4]) g += sp * 1.05;      // 임시표 자리
-        if (evs[i - 1][0] === 0 && evs[i - 1][2] === 3) g += sp * 0.42;  // 점음표의 점
-        // 쉼표는 잉크가 넓어(약 1칸) 음표 머리와 부딪히기 쉽다 → 넉넉히 띄운다
-        if (evs[i][0] === 1 || evs[i - 1][0] === 1) g = Math.max(g, sp * 2.0);
-        return g;
+        // 실제 잉크 폭으로 잰다 — 임시표는 자기 음표 왼쪽에 통째로 들어가고,
+        // 앞 사건의 점·깃발·덧줄과도 닿지 않는다
+        return sp * gapNeed(evs[i - 1], evs[i], beamFlag[i - 1]);
       }
       var avail = info.usable;
       var want = 0;
@@ -381,7 +484,7 @@
       if (n.acc) {
         var an = n.acc === 1 ? 'sharp' : (n.acc === 2 ? 'flat' : 'natural');
         var gw = an === 'sharp' ? sp * 0.92 : (an === 'flat' ? sp * 0.82 : sp * 0.62);
-        out.push(glyph(an, n.x - NH_RX - sp * 0.14 - gw, n.y, k * 0.90, 'acc'));
+        out.push(glyph(an, n.x - sp * ACC_NECK - gw, n.y, k * 0.90, 'acc'));
       }
       // 점 (겹점 포함)
       if (n.d === 3 || n.d === 6 || n.d === 12) {
@@ -439,44 +542,64 @@
     groups.forEach(function (g) {
       if (g.items.length < 2) return;
       var dir = g.dir;                              // -1: 기둥 아래, +1: 기둥 위
-      var best = g.items[0];
-      g.items.forEach(function (m) { if (dir < 0 ? m.step < best.step : m.step > best.step) best = m; });
-      var by = dir < 0 ? yOf(best.step) + sp * 3.5 : yOf(best.step) - sp * 3.5;
-      g.items.forEach(function (m) {
-        var sx = dir < 0 ? m.x - STEM_DX : m.x + STEM_DX;
+      var items = g.items, ni = items.length;
+      function sxOf(m) { return dir < 0 ? m.x - STEM_DX : m.x + STEM_DX; }
+      var xA = sxOf(items[0]), xB = sxOf(items[ni - 1]);
+      var span = Math.max(1, Math.abs(xB - xA));
+      var sgn = (dir < 0) ? 1 : -1;                 // 빔은 음표의 아래(+) / 위(-)
+      var STEM_MIN = sp * 3.55;
+      // ── 기울기: 첫 음 → 마지막 음의 높이 차이를 따라간다(같은 높이면 수평).
+      //    너무 가파르면 표준 악보처럼 제한한다(전체 기울기 ≤ 1.75칸).
+      var rise = yOf(items[ni - 1].step) - yOf(items[0].step);
+      var maxTilt = Math.min(sp * 1.75, span * 0.34);
+      var slope = 0;
+      if (Math.abs(rise) >= sp * 0.4) {
+        slope = rise / span;
+        var cap = maxTilt / span;
+        if (slope > cap) slope = cap;
+        if (slope < -cap) slope = -cap;
+      }
+      // ── 빔 높이: 어느 기둥도 3.2칸보다 짧아지지 않게 선을 잡는다
+      var c = (dir < 0) ? -1e9 : 1e9;
+      items.forEach(function (m) {
+        var need = yOf(m.step) + sgn * STEM_MIN - slope * (sxOf(m) - xA);
+        c = (dir < 0) ? Math.max(c, need) : Math.min(c, need);
+      });
+      function yOnBeam(px) { return c + slope * (px - xA); }
+      // 모든 기둥을 빔 선에 정확히 잇는다
+      items.forEach(function (m) {
+        var sx = sxOf(m);
         var from = dir < 0 ? m.y + STEM_EDGE : m.y - STEM_EDGE;
-        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(from) + '" x2="' + n1(sx) + '" y2="' + n1(by) +
+        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(from) + '" x2="' + n1(sx) + '" y2="' + n1(yOnBeam(sx)) +
           '" stroke="currentColor" stroke-width="' + stemW.toFixed(2) + '"/>');
       });
-      var sx1 = (dir < 0 ? g.items[0].x - STEM_DX : g.items[0].x + STEM_DX);
-      var sx2 = (dir < 0 ? g.items[g.items.length - 1].x - STEM_DX : g.items[g.items.length - 1].x + STEM_DX);
-      var bx0 = Math.min(sx1, sx2) - stemW / 2;
-      var bxw = Math.abs(sx2 - sx1) + stemW;        // 기둥 굵기만큼 양끝을 덮어 이음매 없이
-      var beamY = dir < 0 ? by : by - beamTh;       // 첫째 빔의 윗변
-      out.push('<rect class="beam" x="' + n1(bx0) + '" y="' + n1(beamY) + '" width="' + n1(Math.max(1, bxw)) +
-        '" height="' + n1(beamTh) + '" fill="currentColor"/>');
-      // 16분 보조빔 — 첫째 빔에서 음표 머리 반대쪽으로 나란히
-      var y2 = beamY + beamTh + beamGap;
+      // 빔은 기울어진 네모(사각형 아님)로 그린다 — 기둥 끝을 그대로 덮게
+      function beamQuad(x0, x1, off, th, cls) {
+        var xa = Math.min(x0, x1), xb = Math.max(x0, x1);
+        var ya = yOnBeam(xa) + off, yb = yOnBeam(xb) + off;
+        return '<path class="' + (cls || 'beam') + '" d="M' + n1(xa) + ' ' + n1(ya) + ' L' + n1(xb) + ' ' + n1(yb) +
+          ' L' + n1(xb) + ' ' + n1(yb + th) + ' L' + n1(xa) + ' ' + n1(ya + th) + ' Z" fill="currentColor"/>';
+      }
+      var thOff = (dir < 0) ? 0 : -beamTh;          // 첫째 빔: 음표 쪽 변이 빔 선
+      out.push(beamQuad(xA - stemW / 2, xB + stemW / 2, thOff, beamTh));
+      // 16분 보조빔 — 첫째 빔과 **나란히**, 음표 쪽(안쪽)에 붙는다
       var h2 = beamTh * 0.85;
-      var six = g.items.filter(function (m) { return m.d === 1; });
+      var off2 = (dir < 0) ? -(beamGap + h2) : beamGap;
+      var six = items.filter(function (m) { return m.d === 1; });
       if (six.length > 1) {
-        var xs = six.map(function (m) { return dir < 0 ? m.x - STEM_DX : m.x + STEM_DX; });
-        var xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs);
-        if (xb - xa > 1) {
-          out.push('<rect class="beam" x="' + n1(xa - stemW / 2) + '" y="' + n1(y2) + '" width="' + n1(xb - xa + stemW) +
-            '" height="' + n1(h2) + '" fill="currentColor"/>');
-        }
+        var xs = six.map(sxOf);
+        var xa2 = Math.min.apply(null, xs), xb2 = Math.max.apply(null, xs);
+        if (xb2 - xa2 > 1) out.push(beamQuad(xa2 - stemW / 2, xb2 + stemW / 2, off2, h2, 'beam b2'));
       } else if (six.length === 1) {
         // 홑 16분은 이웃 음표 쪽으로 짧은 보조빔을 둔다.
         var one = six[0];
-        var oi = g.items.indexOf(one);
-        var ox = dir < 0 ? one.x - STEM_DX : one.x + STEM_DX;
-        var nbr = oi > 0 ? g.items[oi - 1] : g.items[oi + 1];
-        var nx = nbr ? (dir < 0 ? nbr.x - STEM_DX : nbr.x + STEM_DX) : ox;
+        var oi = items.indexOf(one);
+        var ox = sxOf(one);
+        var nbr = oi > 0 ? items[oi - 1] : items[oi + 1];
+        var nx = nbr ? sxOf(nbr) : ox;
         var len = Math.min(sp * 1.1, Math.abs(nx - ox) * 0.72);
         var stub = oi > 0 ? ox - len : ox + len;
-        out.push('<rect class="beam" x="' + n1(Math.min(ox, stub) - (oi > 0 ? 0 : stemW / 2)) + '" y="' + n1(y2) +
-          '" width="' + n1(Math.abs(stub - ox) + stemW / 2) + '" height="' + n1(h2) + '" fill="currentColor"/>');
+        out.push(beamQuad(ox, stub, off2, h2, 'beam b2'));
       }
     });
 
@@ -511,5 +634,5 @@
     return { svg: out.join(''), map: map };
   }
 
-  window.BOGEY_STAFF = { layout: layout };
+  window.BOGEY_STAFF = { layout: layout, plan: barPlan, gapNeed: gapNeed, evLeft: evLeft, evRight: evRight };
 })();
