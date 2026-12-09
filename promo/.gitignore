@@ -1,0 +1,7 @@
+# 생성물 (원본만 저장소에 둔다)
+*.build.html
+*-full.png
+icons-test.png
+q-*.png
+z-*.png
+promo-bg.png
