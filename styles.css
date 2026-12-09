@@ -269,3 +269,15 @@ body{
   .tg{padding:.55em .1em}
   .cover-hint{display:none}
 }
+
+/* 넓은 화면(태블릿·데스크톱)에서는 휴대폰 폭으로 가운데 정렬 */
+@media (min-width:600px){
+  .app{
+    left:0;right:0;margin:0 auto;max-width:480px;
+    border-left:1px solid rgba(255,255,255,.07);border-right:1px solid rgba(255,255,255,.07);
+    box-shadow:0 0 80px rgba(0,0,0,.45);
+    background-clip:padding-box;
+  }
+  .cover{background-attachment:fixed}
+  .cover-inner{max-width:480px}
+}
