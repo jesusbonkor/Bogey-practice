@@ -24,6 +24,25 @@ git add -A && git commit -m "..." && git push
 
 빌드가 끝나면 `curl -s -o /dev/null -w "%{http_code}" https://jesusbonkor.github.io/Bogey-practice/` 로 200 확인.
 
+## 홍보·공유 이미지
+
+| 파일 | 쓰임 | 만드는 곳 |
+| --- | --- | --- |
+| `og-promo.png` (1200×630) | 카톡·문자 링크 미리보기 (`index.html` 의 `og:image`) | `promo/og.html` + `promo/build_og.py` |
+| `downloads/bogey-practice-kakao-promo.png` (1080×1080) | 카톡방에 직접 올리는 정사각 홍보 이미지 | `promo/poster.html` + `promo/build_promo.py` |
+
+두 빌드 모두 `promo/promo-bg-square.png` 삽화와 `PretendardVariable.ttf` 를 그대로 넣어(HTML 안에
+base64 로 심음) 헤드리스 크로미움으로 찍는다. 그래서 아래 검수용 라이브러리 경로가 필요하다.
+
+```bash
+cd promo && LD_LIBRARY_PATH=/workspace/.chromium-libs/root/usr/lib/x86_64-linux-gnu \
+  python3 build_og.py && python3 build_promo.py
+```
+
+카톡은 한 번 긁어 간 미리보기를 캐시에 오래 들고 있으므로, 이미지를 바꾼 뒤에는
+<https://developers.kakao.com/tool/clear/og> 에서 `https://jesusbonkor.github.io/Bogey-practice/`
+를 지워 주고 다시 붙여 넣어야 새 그림이 뜬다.
+
 ## 검수(테스트)
 
 ```bash
