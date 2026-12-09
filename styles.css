@@ -153,24 +153,25 @@ body{
 .pane[hidden]{display:none}
 
 /* 파트 선택 */
-.part-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.part-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .part{
   border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.055);color:#e8ecff;
   font:inherit;font-size:.78rem;font-weight:700;padding:.52em .1em;border-radius:10px;cursor:pointer;
   display:flex;align-items:center;justify-content:center;gap:.28em;letter-spacing:-.02em;
   transition:background .16s,border-color .16s,color .16s,transform .1s;
-  min-height:2.45em;white-space:nowrap;overflow:hidden;
+  min-height:2.45em;white-space:nowrap;overflow:hidden;min-width:0;
 }
 .part i{width:8px;height:8px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 0 2px rgba(0,0,0,.25)}
 .part.is-on{background:linear-gradient(180deg,#fff3d2,#ffe1a0);color:#3a2704;border-color:#ffd873;box-shadow:0 3px 0 rgba(120,84,6,.45)}
 .part:active{transform:translateY(1px)}
 
 /* 모드 */
-.mode-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.mode-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .mode{
   border:1.5px solid rgba(255,255,255,.13);background:rgba(255,255,255,.05);color:#dfe5ff;
   font:inherit;font-size:.76rem;font-weight:700;padding:.5em .1em;border-radius:10px;cursor:pointer;
   display:flex;align-items:center;justify-content:center;gap:.26em;letter-spacing:-.02em;min-height:2.6em;
+  min-width:0;overflow:hidden;
 }
 .mode b{font-size:.9em}
 .mode.is-on{background:linear-gradient(180deg,#31479c,#22336f);border-color:#7f96e8;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
@@ -296,11 +297,12 @@ body{
 }
 .tg.is-on{background:linear-gradient(180deg,#2b4694,#213570);border-color:#7f96e8;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
 
-.tempo-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.tempo-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .tempo{
   border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#dbe2fb;font:inherit;
   font-size:.76rem;font-weight:700;padding:.46em .1em;border-radius:10px;cursor:pointer;min-height:2.2em;
   display:flex;align-items:center;justify-content:center;gap:.3em;letter-spacing:-.02em;
+  min-width:0;overflow:hidden;white-space:nowrap;
 }
 .tempo s{text-decoration:none;font-size:.82em;opacity:.78;font-weight:600}
 .tempo.is-on{background:linear-gradient(180deg,#ffeab6,#f6cd6b);color:#40300a;border-color:#ffd873;box-shadow:0 3px 0 rgba(120,84,6,.45)}
@@ -472,6 +474,41 @@ body{
     grid-template-areas:"tabs sum" "pane pane";
   }
   .app:has(#tab-practice[hidden]) .pane{grid-area:pane;min-height:0}
+  /* :has() 가 없는 브라우저용 — app.js 가 탭을 바꿀 때 붙이는 class */
+  .app.is-pane-tab{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) clamp(126px,26vw,176px);
+    grid-template-rows:auto minmax(0,1fr);
+    grid-template-areas:"tabs sum" "pane pane";
+  }
+  .app.is-pane-tab .pane{grid-area:pane;min-height:0}
+
+  /* ── 총보(v18): 위 한 줄(이전쪽·쪽수·지금 마디·크게 보기·다음쪽)만 두고
+     악보가 남은 높이를 전부 쓴다. v17까지는 쪽 넘김 줄·지금 줄·크게 보기 단추가
+     385×162에서 85px을 먹어 악보창이 46px로 줄었다(제목 줄만 보였다).
+     px로 고정해 글자 확대에도 줄 높이가 변하지 않게 한다. ── */
+  #tab-score:not([hidden]){
+    display:grid;
+    grid-template-columns:auto auto minmax(0,1fr) auto auto;
+    grid-template-rows:22px minmax(0,1fr);
+    grid-template-areas:"prev pg now zoom next" "view view view view view";
+    column-gap:4px;row-gap:2px;padding:0;
+  }
+  #tab-score .score-bar{display:contents}
+  #prevPg{grid-area:prev}
+  #nextPg{grid-area:next}
+  #pgText{grid-area:pg;align-self:center;font-size:10px;line-height:1;white-space:nowrap}
+  #scoreNow{grid-area:now;align-self:center;margin:0;font-size:10px;line-height:1;color:#9fabd6}
+  #scoreView{grid-area:view;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+  #zoomBtn{grid-area:zoom;align-self:center;margin:0;height:22px;padding:0 7px;font-size:10px;border-radius:7px;
+           display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+  #prevPg,#nextPg{height:22px;padding:0 8px;font-size:10px;line-height:1;border-radius:7px;
+                  display:inline-flex;align-items:center;justify-content:center;gap:2px}
+  /* 좁은 가로 화면에서는 쪽 넘김·크게 보기를 그림표만 남긴다(글자는 aria-label에 남는다) */
+  #prevPg .pg-lb,#nextPg .pg-lb{display:none}
+  #zoomBtn .zm-lb{display:none}
+  #scoreView img{border-radius:8px}
+  #scoreView.zoom img{width:185%;max-width:none}
 
   /* ── 표지: 마스코트·제목·시작 단추를 화면 위쪽에 단단히 모은다 ── */
   .cover{padding:calc(5px + env(safe-area-inset-top)) 12px calc(12vh + env(safe-area-inset-bottom))}
@@ -491,6 +528,8 @@ body{
    악보도 두 단이 들어갈 높이가 모자란다. 표지는 마스코트(54px)를 왼쪽에 두고
    제목·빠르기·시작 단추를 오른쪽에 놓는 2단으로 바꿔 전체 110px 안에 넣는다. */
 @media (orientation:landscape) and (max-height:260px){
+  /* v18 — 162px 높이에서는 위 탭 줄·여백을 1~2px씩 줄여 악보(총보)에 높이를 넘긴다 */
+  .app{padding-top:calc(1px + env(safe-area-inset-top));padding-bottom:calc(1px + env(safe-area-inset-bottom));gap:2px 4px}
   .cover{padding:calc(2px + env(safe-area-inset-top)) 10px calc(4px + env(safe-area-inset-bottom));overflow:hidden}
   .cover-inner{max-width:640px;min-height:100%;flex-direction:row;justify-content:center;align-items:center;gap:10px;padding:0}
   .cover-copy{width:auto;flex:0 1 auto;min-width:0;text-align:left}
@@ -503,10 +542,17 @@ body{
   .cover-hint,.cover-meta{display:none}
 }
 
+/* 162px 남짓(삼성 인터넷 가로) — 위 한 줄까지 1px 줄여 그만큼 악보에 준다 */
+@media (orientation:landscape) and (max-height:200px){
+  .app{padding-top:calc(1px + env(safe-area-inset-top));padding-bottom:calc(1px + env(safe-area-inset-bottom));gap:2px 4px}
+}
+
 /* ───────── 설정 시트 ───────── */
 .sheet-modal{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .sheet-modal[hidden]{display:none}
 .sheet-bg{position:absolute;inset:0;background:rgba(4,8,24,.62);backdrop-filter:blur(2px)}
+/* 설정 카드 — v18: 화면이 아무리 낮아도(가로 162px) 카드가 화면 밖으로 나가지 않고,
+   카드 안에서 위아래로 밀어 내려 빠르기·적용까지 닿을 수 있게 한다. */
 .sheet-card{
   position:relative;width:100%;max-width:480px;
   background:linear-gradient(180deg,#16224d 0%,#101a40 100%);
@@ -515,7 +561,10 @@ body{
   padding:.85em .85em calc(.9em + env(safe-area-inset-bottom));
   box-shadow:0 -12px 30px rgba(0,0,0,.45);
   display:flex;flex-direction:column;gap:.42em;
-  max-height:88vh;overflow:auto;
+  max-height:calc(100vh - 12px);
+  max-height:calc(100dvh - 12px);
+  overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
   animation:sheetUp .22s ease-out;
 }
 @keyframes sheetUp{from{transform:translateY(18px);opacity:.6}to{transform:translateY(0);opacity:1}}
@@ -532,3 +581,45 @@ body{
 }
 .set-done:active{transform:translateY(3px);box-shadow:0 1px 0 var(--gold-d)}
 .set-hint{margin:.2em 0 0;font-size:.64rem;color:#8f9bc8;text-align:center;line-height:1.4}
+
+/* ───────── v18 설정 시트 ─────────
+   삼성 인터넷의 글자 확대·좁은 화면(≈280px)에서 파트 이름이 단추 밖으로 잘리고,
+   '전체 합주/내 파트만/내 파트 빼고'가 세 줄로 쪼개지고, '1.0x'가 오른쪽으로
+   넘치던 문제를 잡는다. 파트는 2열로 두 줄씩, 듣기·빠르기는 글자를 11px로 줄이고
+   좁은 화면에서는 그림표를 접어 한 줄에 들어가게 한다. */
+@media (max-width:380px){
+  .sheet-card{padding:10px 10px calc(10px + env(safe-area-inset-bottom));gap:.3em}
+  .sheet-top{font-size:.86rem}
+  .set-close{font-size:11px;padding:5px 10px}
+  .set-label{font-size:11px;margin:.25em 0 0}
+  .part-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .part{font-size:11.5px;padding:6px;min-height:0;height:34px;gap:4px}
+  .part i{width:7px;height:7px}
+  .mode{font-size:11px;padding:6px 4px;min-height:0;height:34px;gap:3px}
+  .mode b{font-size:12px}
+  .tempo{font-size:11px;padding:0 2px;min-height:0;height:30px;gap:3px}
+  .tempo s{font-size:9.5px}
+  .set-done{font-size:13px;padding:10px;margin-top:6px;border-radius:11px}
+  .set-hint{font-size:10px}
+}
+@media (max-width:360px){
+  /* 그림표까지 넣으면 '내 파트 빼고'가 두 줄이 된다 — 좁은 화면에서는 글자만 */
+  .mode b{display:none}
+  .tempo s{display:none}
+  .part{font-size:11px}
+}
+
+/* 가로로 낮은 화면(≈385×162) — 카드는 화면 안에 두고 안에서 밀어 내린다.
+   높이를 줄여 스크롤 거리를 짧게 하고, 빠르기·적용까지 두세 번 밀면 닿는다. */
+@media (orientation:landscape) and (max-height:560px){
+  .sheet-card{gap:.22em;padding:7px 10px calc(7px + env(safe-area-inset-bottom));
+              max-height:calc(100vh - 8px);max-height:calc(100dvh - 8px)}
+  .sheet-top{font-size:12px}
+  .set-close{font-size:10.5px;padding:4px 9px;border-radius:8px}
+  .set-label{font-size:10px;margin:.1em 0 0}
+  .part{min-height:0;height:26px;font-size:10.5px;border-radius:8px}
+  .mode{min-height:0;height:26px;font-size:10.5px;border-radius:8px}
+  .tempo{min-height:0;height:24px;font-size:10.5px;border-radius:8px}
+  .set-done{font-size:12.5px;padding:8px;margin-top:4px;border-radius:10px}
+  .set-hint{display:none}
+}

@@ -891,21 +891,71 @@
         var el = $('#tab-' + k);
         if (el) el.hidden = (k !== state.tab);
       });
+      /* 가로 모드에서 악보·음량 판이 화면 전체를 쓰도록 — :has()를 못 쓰는 브라우저도 있으니
+         같은 뜻의 class를 앱에 붙여 둔다(styles.css 의 .app.is-pane-tab) */
+      $('#app').classList.toggle('is-pane-tab', state.tab !== 'practice');
       if (state.tab === 'score') {
         var cb = curBar();
         if (P.on && cb) { setPage(pageOf(cb), true); ui.scoreNow(cb); }
         else setPage(state.page, false);
+        scoreTop();
       }
     });
   });
 
   /* 총보 */
+  /* 가로로 아주 짧은 화면(≈385×162)에서는 악보창이 쪽 전체의 1/5밖에 안 된다 —
+     그대로 두면 쪽 맨 위의 제목·여백만 보이고 음표가 화면 밖에 있다. 악보 그림에서
+     오선(가로로 긴 검은 줄)이 처음 나오는 높이를 찾아, 한 쪽이 악보창에 거의 다
+     들어오지 않을 때만 그 자리로 내려 첫 단부터 보이게 한다. */
+  var inkTop = {};
+  function firstStaffRatio(img, n, cb) {
+    if (inkTop[n] != null) { cb(inkTop[n]); return; }
+    if (!img.naturalWidth) { cb(0); return; }
+    try {
+      var W = 300, H = Math.max(1, Math.round(W * img.naturalHeight / img.naturalWidth));
+      var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      var cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0, W, H);
+      var d = cx.getImageData(0, 0, W, H).data, y, x, dark, i;
+      for (y = 0; y < H; y++) {
+        dark = 0;
+        for (x = 0; x < W; x++) {
+          i = (y * W + x) * 4;
+          if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 210) dark++;
+        }
+        if (dark > W * 0.5) { inkTop[n] = y / H; cb(inkTop[n]); return; }
+      }
+    } catch (e) {}
+    inkTop[n] = 0; cb(0);
+  }
+  function scoreTop() {
+    var sv = $('#scoreView'), img = $('#scoreImg');
+    if (!sv || !img || !sv.clientHeight) return;
+    if (!img.complete || !img.naturalWidth) {
+      img.addEventListener('load', function () { scoreTop(); }, { once: true });
+      return;
+    }
+    if (!img.clientHeight) return;
+    if (sv.clientHeight >= img.clientHeight * 0.6) return;  /* 쪽이 다 들어오면 그대로 둔다 */
+    sv.scrollTop = 0;
+    firstStaffRatio(img, state.page, function (r) {
+      if (r) sv.scrollTop = Math.max(0, Math.round(r * img.clientHeight) - 2);
+    });
+  }
   function setPage(n, follow) {
     n = Math.max(1, Math.min(D.pages.length, n));
+    var changed = n !== state.page;
     state.page = n;
-    var img = $('#scoreImg');
-    img.src = 'score/page-' + n + '.png';
-    img.alt = '보기 대령 행진곡 총보 ' + n + '쪽';
+    var img = $('#scoreImg'), sv = $('#scoreView');
+    if (changed || !img.getAttribute('src')) {
+      img.src = 'score/page-' + n + '.png';
+      img.alt = '보기 대령 행진곡 총보 ' + n + '쪽';
+      /* 쪽을 넘기면 늘 그 쪽 첫 단부터 보이게 — 앞 쪽에서 내려 둔 스크롤이 남지 않게 */
+      if (sv) sv.scrollTop = 0;
+      if (img.complete && img.naturalWidth) scoreTop();
+      else img.addEventListener('load', function () { scoreTop(); }, { once: true });
+    }
     $('#pgText').textContent = n + ' / ' + D.pages.length + '쪽';
     if (!follow) {
       var r = pageRange(n);
@@ -917,7 +967,10 @@
   $('#zoomBtn').addEventListener('click', function () {
     state.zoom = !state.zoom;
     $('#scoreView').classList.toggle('zoom', state.zoom);
-    $('#zoomBtn').textContent = state.zoom ? '🔍 원래 크기' : '🔍 크게 보기';
+    var lab = $('#zoomBtn .zm-lb');
+    var txt = state.zoom ? '원래 크기' : '크게 보기';
+    if (lab) lab.textContent = ' ' + txt; else $('#zoomBtn').textContent = '🔍 ' + txt;
+    $('#zoomBtn').setAttribute('aria-label', txt);
   });
 
   /* ══════════ 5. 표지 → 앱 ══════════ */
@@ -972,9 +1025,11 @@
   ui.playState('idle'); ui.stopState(false);
   setPage(1, false);
 
-  /* 화면 스크롤 잠금 (연습·표지) */
+  /* 화면 스크롤 잠금 (연습·표지) — 스크롤이 되어야 하는 곳만 예외로 둔다.
+     v18: 설정 시트(.sheet-card)를 예외에 넣지 않아 가로 162px에서 설정 창을
+     손가락으로 밀어 내릴 수 없었다(내용이 잘린 채 멈춤). */
   document.addEventListener('touchmove', function (e) {
-    var sc = e.target.closest ? e.target.closest('.score-view, .pane-mix') : null;
+    var sc = e.target.closest ? e.target.closest('.score-view, .pane-mix, .sheet-card, .cover') : null;
     if (!sc) e.preventDefault();
   }, { passive: false });
 

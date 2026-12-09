@@ -1685,6 +1685,228 @@ V17_PRACTICE_JS = """
 """
 
 
+V18_SCORE_JS = """
+() => {
+  const q = s => document.querySelector(s);
+  const bb = e => { const r = e.getBoundingClientRect();
+    return {x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+            b: Math.round(r.bottom)}; };
+  const sv = q('#scoreView'), img = q('#scoreImg');
+  const vb = sv.getBoundingClientRect(), ib = img.getBoundingClientRect();
+  const visible = Math.round(Math.max(0, Math.min(ib.bottom, vb.bottom) - Math.max(ib.top, vb.top)));
+  const bar = ['#prevPg', '#pgText', '#scoreNow', '#zoomBtn', '#nextPg'].map(s => [s, bb(q(s))]);
+  const over = [];
+  for (let i = 0; i < bar.length; i++) for (let j = i + 1; j < bar.length; j++) {
+    const a = bar[i][1], b = bar[j][1];
+    if (a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1)
+      over.push(bar[i][0] + '/' + bar[j][0]);
+  }
+  const clip = ['#prevPg', '#pgText', '#scoreNow', '#zoomBtn', '#nextPg', '#pgText']
+    .map(s => q(s)).filter(e => e.scrollWidth > e.clientWidth + 2 || e.scrollHeight > e.clientHeight + 2)
+    .map(e => (e.id || e.className) + ' ' + e.scrollWidth + '>' + e.clientWidth + '|' + e.scrollHeight + '>' + e.clientHeight);
+  return {
+    vw: innerWidth, vh: innerHeight,
+    docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight,
+    view: bb(sv), imgBox: bb(img), imgVisible: visible,
+    imgComplete: img.complete, imgNat: [img.naturalWidth, img.naturalHeight],
+    src: img.getAttribute('src'), scrollTop: Math.round(sv.scrollTop),
+    pg: q('#pgText').textContent, now: q('#scoreNow').textContent,
+    zoom: sv.classList.contains('zoom'), zlabel: q('#zoomBtn').textContent.trim(),
+    bar: bar, over: over, clip: clip,
+    inside: bar.filter(([s, b]) => b.y >= 0 && b.b <= innerHeight && b.x >= 0 && b.x + b.w <= innerWidth).length
+  };
+}
+"""
+
+
+def v18(b):
+    """v18: 총보 탭 — 가로 385×162(삼성 인터넷)·500×235에서도 악보가 크게 보이고
+    쪽 넘김·크게 보기가 위 한 줄에 모여 겹치지 않는다(제목만 보이던 46px 문제)."""
+    print("\n== v18 총보 가로(385×162·500×235) ==")
+    cases = [(385, 162, 90, "385x162"), (500, 235, 140, "500x235"),
+             (370, 155, 85, "370x155"), (360, 150, 80, "360x150")]
+    for w, h, need, name in cases:
+        tag = f"{w}x{h} 총보"
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR",
+                            is_mobile=True, has_touch=True)
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(600)
+        pg.click(".tab[data-tab='score']")
+        pg.wait_for_timeout(800)
+        d = pg.evaluate(V18_SCORE_JS)
+        print("   ", {k: d[k] for k in ("view", "imgVisible", "scrollTop", "pg", "now")})
+        say(f"{tag}: 악보 그림이 실제로 받아졌다(complete·naturalWidth>0)",
+            d["imgComplete"] is True and d["imgNat"][0] > 0, d["imgNat"])
+        say(f"{tag}: 보이는 악보 높이 {d['imgVisible']}px ≥ {need} (화면 {d['vh']}px의 {d['imgVisible']/d['vh']*100:.0f}%)",
+            d["imgVisible"] >= need, (d["imgVisible"], d["view"], d["imgBox"]))
+        say(f"{tag}: 악보창이 0px로 찌그러지지 않음", d["view"]["h"] >= need, d["view"])
+        say(f"{tag}: 악보가 악보창 안에서 시작(제목·여백 건너뜀, scrollTop {d['scrollTop']})",
+            d["scrollTop"] >= 0 and d["imgBox"]["y"] <= d["view"]["y"] + 1, (d["scrollTop"], d["imgBox"], d["view"]))
+        say(f"{tag}: 위 한 줄 단추 5개가 겹치지 않고 잘리지 않음",
+            not d["over"] and not d["clip"], (d["over"], d["clip"]))
+        say(f"{tag}: 단추가 모두 화면 안", d["inside"] == 5, d["bar"])
+        say(f"{tag}: 화면 넘침 없음", d["docW"] <= d["vw"] and d["docH"] <= d["vh"] + 1, (d["docW"], d["docH"], d["vw"], d["vh"]))
+        if name in ("385x162", "500x235"):
+            pg.screenshot(path=f"{OUT}/v18-score-{name}.png")
+        # 다음 쪽 — 그림이 2쪽으로 바뀌고 그 쪽 첫 단부터 보인다
+        pg.click("#nextPg")
+        pg.wait_for_timeout(800)
+        d2 = pg.evaluate(V18_SCORE_JS)
+        say(f"{tag}: 다음 쪽 → 2/6쪽·2쪽 그림", d2["pg"].startswith("2 /") and d2["src"].endswith("page-2.png"), (d2["pg"], d2["src"]))
+        say(f"{tag}: 2쪽도 악보가 보임({d2['imgVisible']}px)", d2["imgVisible"] >= need and d2["imgComplete"], d2["imgVisible"])
+        # 크게 보기 — 그림이 커지고 단추 글자가 바뀐다
+        pg.click("#zoomBtn")
+        pg.wait_for_timeout(400)
+        d3 = pg.evaluate(V18_SCORE_JS)
+        say(f"{tag}: 크게 보기 → 그림 폭 {d3['imgBox']['w']}px > {d2['imgBox']['w']}px·글자 '원래 크기'",
+            d3["imgBox"]["w"] > d2["imgBox"]["w"] and "원래 크기" in d3["zlabel"], (d3["imgBox"]["w"], d3["zlabel"]))
+        say(f"{tag}: 크게 보기에서도 넘침·겹침 없음", d3["docW"] <= d3["vw"] and not d3["over"], (d3["docW"], d3["over"]))
+        pg.screenshot(path=f"{OUT}/v18-score-{name}-zoom.png")
+        pg.click("#zoomBtn")
+        pg.wait_for_timeout(250)
+        # 이전 쪽으로 돌아오기
+        pg.click("#prevPg")
+        pg.wait_for_timeout(700)
+        d4 = pg.evaluate(V18_SCORE_JS)
+        say(f"{tag}: 이전 쪽 → 1/6쪽", d4["pg"].startswith("1 /") and d4["src"].endswith("page-1.png"), (d4["pg"], d4["src"]))
+        say(f"{tag}: 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+    # 세로 화면은 그대로 — 쪽 전체가 들어오면 제목까지 그대로 보이고 스크롤을 건드리지 않는다
+    print("\n== v18 총보 세로(360×760) 회귀 ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, device_scale_factor=2, locale="ko-KR")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(600)
+    pg.click(".tab[data-tab='score']")
+    pg.wait_for_timeout(700)
+    d = pg.evaluate(V18_SCORE_JS)
+    say("360×760 총보: 제목부터 그대로(스크롤 0)", d["scrollTop"] == 0, d["scrollTop"])
+    say("360×760 총보: 한 쪽이 다 들어옴", d["imgBox"]["h"] <= d["view"]["h"] + 1, (d["imgBox"], d["view"]))
+    say("360×760 총보: 넘침·겹침 없음", d["docW"] <= d["vw"] and not d["over"], (d["docW"], d["over"]))
+    say("360×760 총보: 콘솔 오류 0건", not errs, errs[:3])
+    ctx.close()
+
+
+V18_SET_JS = """
+() => {
+  const card = document.querySelector('.sheet-card');
+  const cr = card.getBoundingClientRect(), cs = getComputedStyle(card);
+  const btns = [...document.querySelectorAll('#partRow .part, #modeRow .mode, #tempoRow .tempo')];
+  const name = el => el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 10);
+  const clip = btns.filter(el => el.scrollWidth > el.clientWidth + 1)
+    .map(el => name(el) + ' ' + el.scrollWidth + '>' + el.clientWidth);
+  const outside = btns.filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.left < -1 || r.right > innerWidth + 1 || r.right > cr.right + 1;
+  }).map(el => name(el) + ' ' + Math.round(el.getBoundingClientRect().right));
+  const inView = el => { const r = el.getBoundingClientRect(); return r.top >= -1 && r.bottom <= innerHeight + 1; };
+  return {
+    vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth,
+    card: {x: Math.round(cr.x), y: Math.round(cr.y), w: Math.round(cr.width), h: Math.round(cr.height),
+           bottom: Math.round(cr.bottom), sw: card.scrollWidth, cw: card.clientWidth,
+           sh: card.scrollHeight, ch: card.clientHeight, top: Math.round(card.scrollTop)},
+    oy: cs.overflowY, touch: cs.touchAction,
+    scrollable: card.scrollHeight > card.clientHeight + 1,
+    cardClipX: card.scrollWidth > card.clientWidth + 1,
+    nPart: document.querySelectorAll('#partRow .part').length,
+    nMode: document.querySelectorAll('#modeRow .mode').length,
+    nTempo: document.querySelectorAll('#tempoRow .tempo').length,
+    clip: clip, outside: outside,
+    modeH: [...document.querySelectorAll('#modeRow .mode')].map(el => Math.round(el.getBoundingClientRect().height)),
+    partH: [...document.querySelectorAll('#partRow .part')].map(el => Math.round(el.getBoundingClientRect().height)),
+    top: inView(document.querySelector('#setClose')),
+    tempo: inView(document.querySelector('#tempoRow')),
+    done: inView(document.querySelector('#setDone')),
+    hint: inView(document.querySelector('.set-hint'))
+  };
+}
+"""
+
+
+def v18_settings(b):
+    """v18: 설정 창 — 좁은 세로(280×560)·낮은 가로(385×162)에서 글자가 잘리지 않고,
+    카드 안에서 밀어 내려 빠르기·적용 단추까지 닿는다."""
+    print("\n== v18 설정 창(280×560·385×162) ==")
+    for w, h, root, shot in [(280, 560, None, "280x560"), (385, 162, None, "385x162"),
+                             (280, 560, 150, None), (320, 640, None, None)]:
+        tag = f"{w}x{h} 설정" + (f" (글자 {root}%)" if root else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR",
+                            is_mobile=True, has_touch=True)
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        if root:
+            pg.add_style_tag(content="html{font-size:%d%% !important}" % root)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(500)
+        pg.click("#sumPill")
+        pg.wait_for_timeout(400)
+        d = pg.evaluate(V18_SET_JS)
+        print("   ", {k: d[k] for k in ("card", "oy", "scrollable", "clip", "outside")})
+        say(f"{tag}: 파트6·듣기3·빠르기3 단추가 모두 있음",
+            d["nPart"] == 6 and d["nMode"] == 3 and d["nTempo"] == 3, (d["nPart"], d["nMode"], d["nTempo"]))
+        say(f"{tag}: 단추 글자가 하나도 잘리지 않음", not d["clip"], d["clip"])
+        say(f"{tag}: 단추가 카드·화면 밖으로 나가지 않음", not d["outside"] and not d["cardClipX"],
+            (d["outside"], d["cardClipX"]))
+        say(f"{tag}: 화면 가로 넘침 없음", d["docW"] <= d["vw"], (d["docW"], d["vw"]))
+        say(f"{tag}: 카드가 화면 안(위 {d['card']['y']}·아래 {d['card']['bottom']} ≤ {d['vh']})",
+            d["card"]["y"] >= 0 and d["card"]["bottom"] <= d["vh"] + 1, d["card"])
+        say(f"{tag}: 내용이 넘칠 때만 카드가 스크롤된다(overflowY {d['oy']})",
+            (not d["scrollable"]) or d["oy"] in ("auto", "scroll"), (d["scrollable"], d["oy"]))
+        if d["scrollable"]:
+            # 손가락으로 실제로 밀어 내린다(예전에는 document touchmove 잠금 때문에 안 움직였다)
+            cdp = ctx.new_cdp_session(pg)
+            tx, ty = int(w / 2), int(h) - 20
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": tx, "y": ty, "id": 1}]})
+            for i in range(1, 9):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": tx, "y": ty - i * 9, "id": 1}]})
+                pg.wait_for_timeout(15)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            pg.wait_for_timeout(500)
+            s1 = pg.evaluate(V18_SET_JS)
+            say(f"{tag}: 손가락으로 밀면 카드가 내려간다(스크롤 {s1['card']['top']}px > 0)",
+                s1["card"]["top"] > 0, s1["card"])
+            pg.evaluate("() => { const c = document.querySelector('.sheet-card'); c.scrollTop = c.scrollHeight; }")
+            pg.wait_for_timeout(250)
+            s1 = pg.evaluate(V18_SET_JS)
+            say(f"{tag}: 끝까지 내리면 빠르기·적용 단추가 보임",
+                s1["done"] and s1["tempo"], (s1["card"]["top"], s1["done"], s1["tempo"]))
+            say(f"{tag}: 끝까지 내려도 단추 글자 잘림 없음", not s1["clip"] and not s1["outside"], s1["clip"])
+            pg.screenshot(path=f"{OUT}/v18-settings-{shot or tag}-bottom.png")
+            pg.evaluate("() => { document.querySelector('.sheet-card').scrollTop = 0; }")
+            pg.wait_for_timeout(200)
+        else:
+            say(f"{tag}: 스크롤 없이 빠르기·적용 단추가 다 보임", d["done"] and d["tempo"], (d["done"], d["tempo"]))
+        say(f"{tag}: 닫기 단추가 화면 안", d["top"], d["card"])
+        if shot:
+            pg.screenshot(path=f"{OUT}/v18-settings-{shot}.png")
+        # 빠르기를 실제로 고르면 설정이 먹고 창이 닫힌다(앱 동작), 다시 열어 '적용' 단추도 확인
+        pg.click("#tempoRow .tempo:nth-child(2)")
+        pg.wait_for_timeout(350)
+        back_ok = pg.evaluate("() => document.querySelector('#setSheet').hidden && !document.querySelector('#app').hidden")
+        say(f"{tag}: 빠르기 골라 적용 → 설정이 닫히고 악보 화면", back_ok, back_ok)
+        pg.click("#sumPill")
+        pg.wait_for_timeout(350)
+        pg.click("#setDone")
+        pg.wait_for_timeout(300)
+        say(f"{tag}: '이 설정으로 악보 보기'도 설정을 닫음",
+            pg.evaluate("() => document.querySelector('#setSheet').hidden"), None)
+        say(f"{tag}: 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -1703,6 +1925,8 @@ def run():
         v13(b)
         v16(b)
         v17(b)
+        v18(b)
+        v18_settings(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0
