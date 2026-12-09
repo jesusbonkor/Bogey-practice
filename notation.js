@@ -110,6 +110,9 @@
         var bx0 = musicL + (b - firstBar) * barW;
         var bx1 = bx0 + barW;
         var padL = Math.max(3.5, sp * 1.35);
+        // 마디 첫 음에 임시표가 붙으면 그 자리만큼 더 비운다(마디줄에 걸리지 않게)
+        var leadAcc = (bars[bi] || []).some(function (e) { return e[0] === 0 && e[4] && e[1] === 0; });
+        if (leadAcc) padL += sp * 0.6;
         var usable = Math.max(10, barW - padL - Math.max(2.5, sp * 0.7));
 
         var info = { bar: b, sys: s, x0: bx0, x1: bx1, padL: padL, usable: usable,
@@ -207,15 +210,23 @@
     var out = [];
     var midY = info.midY, top = info.staffTop, bot = info.staffBot;
     var k = sp / 250;
-    var NH_RX = sp * 0.62, NH_RY = sp * 0.44;
+    var NH_RX = sp * 0.60, NH_RY = sp * 0.48;
+    // 기둥이 붙는 자리는 음표 머리 옆면(0.92·rx). 머리가 20° 기울어 있어
+    // 그 자리의 머리 윗면·아랫면은 중심에서 0.49·ry 만큼 벗어나 있다.
+    var STEM_DX = NH_RX * 0.92;
+    var STEM_EDGE = NH_RY * 0.49;
     var stemW = Math.max(1.0, sp * 0.12);
 
     function yOf(step) { return midY - step * sp / 2; }
 
     // ── 위치 배치: 음가가 클수록 넓게
     var evs = bar.slice().sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
-    var weights = evs.map(function (e) {
-      return 1 + 2.0 * Math.pow(e[2] / 4, 0.62) + (e[0] === 0 && e[4] ? 1.7 : 0);   // 임시표 자리
+    var weights = evs.map(function (e, i) {
+      var w = 1 + 2.0 * Math.pow(e[2] / 4, 0.62) + (e[0] === 0 && e[4] ? 1.7 : 0);   // 임시표 자리
+      // 바로 뒤 음에 임시표가 오면 그 음 앞을 벌려 임시표가 앞 음표와 겹치지 않게 한다
+      var nxt = evs[i + 1];
+      if (nxt && nxt[0] === 0 && nxt[4]) w += 1.5;
+      return w;
     });
     var tot = 0;
     weights.forEach(function (w) { tot += w; });
@@ -271,7 +282,7 @@
         merged.push({ t: n.t, d: n.d, step: n.step, acc: n.acc, art: n.art, x: n.x, parts: [n] });
       }
     });
-    merged.forEach(function (n) { n.y = yOf(n.step); n.stemDown = n.step > 0; });
+    merged.forEach(function (n) { n.y = yOf(n.step); n.stemDown = n.step >= 0; });   // 가운데줄 이상은 기둥 아래로
 
     // ── 빔 묶음 (한 박 안의 16분~점8분)
     var groups = [], cur = null;
@@ -291,7 +302,8 @@
       }
     });
 
-    var beamTh = Math.max(2.4, sp * 0.42);
+    var beamTh = Math.max(2.2, sp * 0.46);
+    var beamGap = Math.max(1.1, sp * 0.24);
 
     // ── 음표 머리·덧줄·임시표·점·기둥
     merged.forEach(function (n) {
@@ -310,7 +322,7 @@
       if (n.acc) {
         var an = n.acc === 1 ? 'sharp' : (n.acc === 2 ? 'flat' : 'natural');
         var gw = an === 'sharp' ? sp * 0.92 : (an === 'flat' ? sp * 0.82 : sp * 0.62);
-        out.push(glyph(an, n.x - NH_RX - sp * 0.30 - gw, n.y, k * 0.94, 'acc'));
+        out.push(glyph(an, n.x - NH_RX - sp * 0.14 - gw, n.y, k * 0.90, 'acc'));
       }
       // 점 (겹점 포함)
       if (n.d === 3 || n.d === 6 || n.d === 12) {
@@ -321,12 +333,13 @@
         out.push(glyph('augDot', n.x + NH_RX + sp * 0.22, dy, k, 'dot'));
         out.push(glyph('augDot', n.x + NH_RX + sp * 0.72, dy, k, 'dot'));
       }
-      // 기둥
+      // 기둥 — 아래로 가면 음표 머리 왼쪽, 위로 가면 오른쪽에 붙는다.
       if (!whole && !n.group) {
         var down = n.stemDown;
-        var sx = down ? n.x + NH_RX * 0.92 : n.x - NH_RX * 0.92;
+        var sx = down ? n.x - STEM_DX : n.x + STEM_DX;
+        var from = down ? n.y + STEM_EDGE : n.y - STEM_EDGE;
         var tipY = down ? n.y + sp * 3.5 : n.y - sp * 3.5;
-        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(n.y) + '" x2="' + n1(sx) + '" y2="' + n1(tipY) +
+        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(from) + '" x2="' + n1(sx) + '" y2="' + n1(tipY) +
           '" stroke="currentColor" stroke-width="' + stemW.toFixed(2) + '"/>');
         if (n.d <= 2) {
           var fl = down ? 'flag8thDown' : 'flag8thUp';
@@ -336,7 +349,8 @@
       }
       // 스타카토 점 (기둥 반대쪽)
       if (n.art) {
-        var ay = n.step > 0 ? n.y - sp * 1.15 : n.y + sp * 1.15;
+        var stemDownHere = n.group ? (n.group.dir < 0) : n.stemDown;
+        var ay = stemDownHere ? n.y - sp * 1.05 : n.y + sp * 1.05;
         out.push('<circle class="stac" cx="' + n1(n.x) + '" cy="' + n1(ay) + '" r="' + n1(sp * 0.16) + '" fill="currentColor"/>');
       }
       // 붙임줄
@@ -355,29 +369,45 @@
     // ── 빔
     groups.forEach(function (g) {
       if (g.items.length < 2) return;
-      var dir = g.dir;
+      var dir = g.dir;                              // -1: 기둥 아래, +1: 기둥 위
       var best = g.items[0];
       g.items.forEach(function (m) { if (dir < 0 ? m.step < best.step : m.step > best.step) best = m; });
       var by = dir < 0 ? yOf(best.step) + sp * 3.5 : yOf(best.step) - sp * 3.5;
       g.items.forEach(function (m) {
-        var sx = m.x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
-        var from = m.y + (dir < 0 ? NH_RY * 0.6 : -NH_RY * 0.6);
+        var sx = dir < 0 ? m.x - STEM_DX : m.x + STEM_DX;
+        var from = dir < 0 ? m.y + STEM_EDGE : m.y - STEM_EDGE;
         out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(from) + '" x2="' + n1(sx) + '" y2="' + n1(by) +
           '" stroke="currentColor" stroke-width="' + stemW.toFixed(2) + '"/>');
       });
-      var sx1 = g.items[0].x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
-      var sx2 = g.items[g.items.length - 1].x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
-      out.push('<rect class="beam" x="' + n1(sx1) + '" y="' + n1(dir < 0 ? by : by - beamTh) + '" width="' + n1(Math.max(1, sx2 - sx1)) +
+      var sx1 = (dir < 0 ? g.items[0].x - STEM_DX : g.items[0].x + STEM_DX);
+      var sx2 = (dir < 0 ? g.items[g.items.length - 1].x - STEM_DX : g.items[g.items.length - 1].x + STEM_DX);
+      var bx0 = Math.min(sx1, sx2) - stemW / 2;
+      var bxw = Math.abs(sx2 - sx1) + stemW;        // 기둥 굵기만큼 양끝을 덮어 이음매 없이
+      var beamY = dir < 0 ? by : by - beamTh;       // 첫째 빔의 윗변
+      out.push('<rect class="beam" x="' + n1(bx0) + '" y="' + n1(beamY) + '" width="' + n1(Math.max(1, bxw)) +
         '" height="' + n1(beamTh) + '" fill="currentColor"/>');
+      // 16분 보조빔 — 첫째 빔에서 음표 머리 반대쪽으로 나란히
+      var y2 = beamY + beamTh + beamGap;
+      var h2 = beamTh * 0.85;
       var six = g.items.filter(function (m) { return m.d === 1; });
-      if (six.length) {
-        var y2 = dir < 0 ? by + beamTh + sp * 0.28 : by - beamTh - sp * 0.28;
-        var xs = six.map(function (m) { return m.x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92); });
+      if (six.length > 1) {
+        var xs = six.map(function (m) { return dir < 0 ? m.x - STEM_DX : m.x + STEM_DX; });
         var xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs);
-        if (xb - xa > 2) {
-          out.push('<rect class="beam" x="' + n1(xa) + '" y="' + n1(dir < 0 ? y2 : y2 - beamTh * 0.75) + '" width="' + n1(xb - xa) +
-            '" height="' + n1(beamTh * 0.75) + '" fill="currentColor"/>');
+        if (xb - xa > 1) {
+          out.push('<rect class="beam" x="' + n1(xa - stemW / 2) + '" y="' + n1(y2) + '" width="' + n1(xb - xa + stemW) +
+            '" height="' + n1(h2) + '" fill="currentColor"/>');
         }
+      } else if (six.length === 1) {
+        // 홑 16분은 이웃 음표 쪽으로 짧은 보조빔을 둔다.
+        var one = six[0];
+        var oi = g.items.indexOf(one);
+        var ox = dir < 0 ? one.x - STEM_DX : one.x + STEM_DX;
+        var nbr = oi > 0 ? g.items[oi - 1] : g.items[oi + 1];
+        var nx = nbr ? (dir < 0 ? nbr.x - STEM_DX : nbr.x + STEM_DX) : ox;
+        var len = Math.min(sp * 1.1, Math.abs(nx - ox) * 0.72);
+        var stub = oi > 0 ? ox - len : ox + len;
+        out.push('<rect class="beam" x="' + n1(Math.min(ox, stub) - (oi > 0 ? 0 : stemW / 2)) + '" y="' + n1(y2) +
+          '" width="' + n1(Math.abs(stub - ox) + stemW / 2) + '" height="' + n1(h2) + '" fill="currentColor"/>');
       }
     });
 

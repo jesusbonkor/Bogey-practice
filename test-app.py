@@ -249,6 +249,44 @@ def funcs(b):
     say("기능 콘솔 오류 0건", not errs, errs[:5])
     ctx.close()
 
+
+STEM_JS = """() => {
+  const t = document.querySelector('#staffTrack');
+  const sp = window.__bogey.staff.geo.sp, dx = sp * 0.60 * 0.92;
+  const stems = [...t.querySelectorAll('.stem')].map(l => ({
+    x: +l.getAttribute('x1'), y1: +l.getAttribute('y1'), y2: +l.getAttribute('y2')}));
+  let checked = 0, wrong = 0, loose = 0, bare = 0;
+  t.querySelectorAll('.nh').forEach(e => {
+    const cx = +e.getAttribute('cx'), cy = +e.getAttribute('cy');
+    // 같은 높이의 이웃 음표 기둥도 후보가 될 수 있으므로 후보를 모두 모은다
+    const cand = stems.filter(s => Math.abs(Math.abs(s.x - cx) - dx) <= 0.8 &&
+                                   Math.abs(Math.abs(s.y1 - cy) - sp * 0.48 * 0.49) <= 1.5);
+    if (!cand.length) { bare++; return; }
+    checked++;
+    const ok = cand.some(s => (s.y2 > s.y1) === (s.x < cx));   // 아래로=왼쪽, 위로=오른쪽
+    if (!ok) wrong++;
+    const own = cand.filter(s => (s.y2 > s.y1) === (s.x < cx));
+    (own.length ? own : cand).forEach(s => {
+      if (Math.abs(s.y2 - s.y1) < sp * 3.0) loose++;
+    });
+  });
+  let wholes = 0;
+  window.__bogey.scoreData.parts[window.__bogey.state.part].bars.forEach(bar => bar.forEach(ev => {
+    if (ev[0] === 0 && ev[2] >= 16) wholes++;
+  }));
+  return {checked, wrong, loose, bare, wholes};
+}"""
+
+
+def stem_check(pg, tag):
+    """기둥이 음표 머리 바른 쪽(아래=왼쪽, 위=오른쪽)에 정확히 붙었는지."""
+    r = pg.evaluate(STEM_JS)
+    say(f"{tag}: 기둥 190개 이상이 모두 바른 쪽에 붙음", r["checked"] > 120 and r["wrong"] == 0,
+        (r["checked"], r["wrong"]))
+    say(f"{tag}: 기둥이 음표 머리 옆면에 닿고 길이 충분", r["loose"] == 0, r["loose"])
+    say(f"{tag}: 기둥 없는 음표는 온음표뿐", r["bare"] == r["wholes"], (r["bare"], r["wholes"]))
+
+
 def score_ui(b):
     """실제 오선 파트보: 음자리표·조표·음표/쉼표·리허설 마크·도돌이 괄호·현재 마디 강조."""
     print("\n== 파트보(오선) ==")
@@ -288,10 +326,14 @@ def score_ui(b):
     h = pg.evaluate("() => { const p = document.querySelector('#staffTrack .clef path'); return p.getBBox().height; }")
     say("낮은음자리표 모양", abs(h / 250 - 3.588) < 0.25, h)
     pg.screenshot(path=f"{OUT}/score-tbn.png")
+
+    stem_check(pg, "트롬본")
+
     pg.click(".part[data-part='tpt1']")
     pg.wait_for_timeout(400)
     s = pg.evaluate("() => window.__bogey.score()")
     say("트럼펫으로 되돌리면 다시 높은음자리표", s["clef"] == "G" and s["svgKeyAcc"] == 0, (s["clef"], s["svgKeyAcc"]))
+    stem_check(pg, "트럼펫1")
 
     # 리허설 점프 → 그 마디가 있는 단으로 따라감
     pg.click(".jump[data-label='C']")
