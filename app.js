@@ -631,19 +631,15 @@
       b.disabled = !enabled;
       b.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     },
-    /* 전체 반복 버튼: 1회·2회·3회·계속, 재생 중에는 지금 몇 번째 회차인지 */
+    /* 반복 버튼: 1회 반복 · 2회 반복 · 3회 반복 · 계속 반복 (재생 중에도 같은 글자) */
     repeatLabel: function () {
       var el = $('#repeatNum'), btn = $('#repeatBtn');
       var n = state.repeatCount;
-      var txt, aria;
+      var txt = n === 0 ? '계속 반복' : n + '회 반복';
+      var aria = n === 0 ? '계속 반복' : '전체 반복 ' + n + '회';
       if (P.on) {
         var rd = Math.max(1, P.round + 1);
-        if (n === 0) { txt = '🔁 계속 ' + rd + '회째'; aria = '전체 반복 계속, 지금 ' + rd + '회째'; }
-        else if (n === 1) { txt = '🔁 1회'; aria = '전체 반복 1회(한 번)'; }
-        else { txt = '🔁 ' + Math.min(rd, n) + '/' + n + '회'; aria = '전체 반복 ' + n + '회 중 ' + Math.min(rd, n) + '회째'; }
-      } else {
-        txt = n === 0 ? '🔁 계속' : '🔁 ' + n + '회';
-        aria = n === 0 ? '전체 반복 계속' : '전체 반복 ' + n + '회';
+        aria += ', 지금 ' + rd + '회째';
       }
       if (el) el.textContent = txt;
       if (btn) {

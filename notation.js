@@ -123,7 +123,9 @@
     var fifths = cfg.fifths || 0;
     var keyW = Math.abs(fifths) * 0.6;
     var leftSp = 0.55 + clefW + keyW + 0.45 + timeW + 0.8;   // 첫 단 기준(오선 칸)
-    var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 6) / 9.4);
+    /* 한 단에 들어가야 하는 세로 칸: 리허설 마크(위 3.75) + 오선(4) + 셈여림 글자(아래 2.5) ≈ 10.3칸.
+       이 값으로 오선 칸을 정해야 마지막 단의 아래 글자까지 화면 안에 들어온다. */
+    var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 4) / 10.3);
     sp = Math.max(5.0, Math.min(11.5, sp));
     // 음표가 많은 마디는 음표 머리가 겹치지 않을 만큼 오선 칸을 줄인다
     var maxEv = 0;
@@ -193,6 +195,10 @@
       var lastBar = Math.min(firstBarNo + NB - 1, firstBar + bps - 1);
       var isFirst = (s === 0);
       var lw = Math.max(0.7, sp * 0.085);
+
+      /* 단(시스템) 하나를 <g class="sys">로 묶는다 — 화면에 몇 단이 들어오는지
+         재어 보거나 단 단위로 다룰 수 있게 한다(그리기는 좌표 그대로). */
+      out.push('<g class="sys" data-sys="' + s + '" data-bars="' + firstBar + '-' + lastBar + '">');
 
       // ── 5선
       out.push('<g class="sl" stroke="currentColor" stroke-width="' + lw.toFixed(2) + '">');
@@ -296,6 +302,7 @@
         var dx = musicL + (m.bar - firstBar) * barW + sp * 0.55;
         out.push('<text class="dyn" x="' + n1(dx) + '" y="' + n1(staffBot + sp * 2.15) + '" font-size="' + n1(sp * 1.65) + '">' + esc(dyn) + '</text>');
       });
+      out.push('</g>');   // .sys
     }
 
     out.push('<line class="ph" x1="0" y1="0" x2="0" y2="0" stroke="#c0322c" stroke-width="' +

@@ -258,21 +258,25 @@ TRANS_JS = """
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
     if (!el.getClientRects().length) return 0;
-    const rg = document.createRange();
-    rg.selectNodeContents(el);
-    const rs = [...rg.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
-    return new Set(rs.map(r => Math.round(r.top))).size;
+    const tops = new Set();
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = tw.nextNode())) {
+      if (!n.nodeValue.trim()) continue;
+      const rg = document.createRange();
+      rg.selectNodeContents(n);
+      [...rg.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5)
+        .forEach(r => tops.add(Math.round(r.top)));
+    }
+    return tops.size;
   };
   const ids = ['playBtn', 'stopBtn', 'repeatBtn', 'metroBtn'];
   const els = ids.map(id => document.getElementById(id));
   const hs = els.map(e => +e.getBoundingClientRect().height.toFixed(1));
+  const fss = els.map(e => getComputedStyle(e).fontSize);
   const labels = {};
-  document.querySelectorAll('.transport b, .transport small, .transport span').forEach(el => {
-    labels[(el.closest('button') || el).id + '/' + el.tagName.toLowerCase()] = lines(el);
-  });
-  const clip = [...document.querySelectorAll('.transport b, .transport small, .transport span')]
-    .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1)
-    .map(e => e.textContent.trim());
+  ids.forEach((id, i) => { labels[id] = lines(els[i]); });
+  const clip = els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.id);
   const vw = window.innerWidth, vh = window.innerHeight;
   const outside = els.filter(e => { const r = e.getBoundingClientRect();
     return r.right > vw + 1 || r.left < -1 || r.bottom > vh + 1 || r.top < -1; }).map(e => e.id);
@@ -280,8 +284,51 @@ TRANS_JS = """
   const old = mt.textContent, ml = {};
   ['예비', '도입', 'A', 'B', 'C'].forEach(t => { mt.textContent = t; ml[t] = lines(mt); });
   mt.textContent = old;
-  return {hs: hs, hMax: Math.max(...hs), hMin: Math.min(...hs), labels: labels, clip: clip,
+  return {hs: hs, hMax: Math.max(...hs), hMin: Math.min(...hs), fs: fss, labels: labels, clip: clip,
           outside: outside, mark: ml, markNow: old};
+}
+"""
+
+# ── 표지 시작 단추: 몇 줄인가
+START_JS = """
+() => {
+  const b = document.getElementById('startBtn');
+  const r = b.getBoundingClientRect(), cs = getComputedStyle(b);
+  const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+  const pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+  const rg0 = [];
+  const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+  let n0;
+  const tops = new Set();
+  while ((n0 = tw.nextNode())) {
+    if (!n0.nodeValue.trim()) continue;
+    const rg = document.createRange(); rg.selectNodeContents(n0);
+    [...rg.getClientRects()].filter(x => x.width > 0.5 && x.height > 0.5)
+      .forEach(x => tops.add(Math.round(x.top)));
+  }
+  const topsN = tops.size ? [...tops].sort((a, b) => a - b) : [];
+  let nl = 0, last = -1e9;
+  topsN.forEach(t => { if (t - last > 6) nl++; last = t; });   // 6px 안쪽은 같은 줄(이모지 글자선 차이)
+  return { lines: nl,
+           textH: +((b.scrollHeight - pt - pb) / lh).toFixed(2), lh: +lh.toFixed(1),
+           h: +r.height.toFixed(1), w: +r.width.toFixed(1), fs: cs.fontSize, ws: cs.whiteSpace,
+           sw: b.scrollWidth, cw: b.clientWidth,
+           top: Math.round(r.top), bottom: Math.round(r.bottom), vw: innerWidth, vh: innerHeight,
+           docSW: document.documentElement.scrollWidth, txt: b.innerText.replace(/\\n/g, ' ') };
+}
+"""
+
+# ── 악보 단(시스템): 화면 안에 온전히 들어온 단 수
+SYS_JS = """
+() => {
+  const w = document.getElementById('staffWrap'), r = w.getBoundingClientRect();
+  const sys = [...document.querySelectorAll('#staffTrack svg g.sys')];
+  const vis = sys.map(s => { const b = s.getBoundingClientRect();
+      return { top: +(b.top - r.top).toFixed(1), bot: +(b.bottom - r.top).toFixed(1),
+               full: b.top >= r.top - 0.5 && b.bottom <= r.bottom + 0.5 && b.height > 10 }; })
+    .filter(v => v.bot > -6 && v.top < r.height + 6);
+  return { wrap: {w: +r.width.toFixed(1), h: +r.height.toFixed(1)}, nSys: sys.length,
+           vis: vis.slice(0, 6), full: vis.filter(v => v.full).length };
 }
 """
 
@@ -395,8 +442,8 @@ def funcs(b):
             localStorage.getItem('bogey.v1')]""")
         cyc.append(r[0]); labels.append(r[1]); cls.append(r[2])
     say("전체 반복 버튼이 1회→2회→3회→계속→1회 순환", cyc == [2, 3, 0, 1], cyc)
-    say("버튼 글자: 🔁 2회·🔁 3회·🔁 계속·🔁 1회",
-        labels[0].endswith("2회") and labels[1].endswith("3회") and labels[2].endswith("계속") and labels[3].endswith("1회"), labels)
+    say("버튼 글자: 2회 반복·3회 반복·계속 반복·1회 반복(그림표 없음)",
+        labels == ["2회 반복", "3회 반복", "계속 반복", "1회 반복"], labels)
     say("1회일 때만 강조 없음(is-on)", ("is-on" not in cls[3]) and all("is-on" in c for c in cls[:3]), cls)
     saved = pg.evaluate("() => JSON.parse(localStorage.getItem('bogey.v1')).repeatCount")
     say("반복 횟수를 기억함(localStorage)", saved == 1, saved)
@@ -1104,6 +1151,11 @@ def transport_ui(b):
         r = pg.evaluate(TRANS_JS)
         say(f"{tag} 네 단추 높이 같음(차 {round(r['hMax'] - r['hMin'], 1)}px)",
             (r["hMax"] - r["hMin"]) <= 2, r["hs"])
+        say(f"{tag} 네 단추 높이 40px", r["hMin"] == 40 and r["hMax"] == 40, r["hs"])
+        say(f"{tag} 네 단추 글자 크기 13px로 같음", len(set(r["fs"])) == 1 and r["fs"][0] == "13px", r["fs"])
+        txt = pg.evaluate("""() => ['playBtn','stopBtn','repeatBtn','metroBtn'].map(id => document.getElementById(id).innerText.replace(/\\s+/g,' ').trim())""")
+        say(f"{tag} 단추 글자: ■ 처음·1회 반복·메트로놈(그림표 없음)",
+            txt[1] == "■ 처음" and txt[2] == "1회 반복" and txt[3] == "메트로놈" and "🔁" not in "".join(txt) and "🥁" not in "".join(txt), txt)
         bad_lines = {k: v for k, v in r["labels"].items() if v > 1}
         say(f"{tag} 단추 글씨가 모두 한 줄(세로 글씨 없음)", not bad_lines, r["labels"])
         say(f"{tag} 단추 글씨 잘림 없음", not r["clip"], r["clip"])
@@ -1167,6 +1219,12 @@ def landscape(b):
             not {k: v for k, v in t["mark"].items() if v != 1}, (t["labels"], t["mark"]))
         say(f"{tag} 악보·오선이 그려짐", r["geo"]["sp"] >= 7 and pg.evaluate("() => document.querySelectorAll('#staffTrack .nh').length") > 40,
             r["geo"])
+        sy = pg.evaluate(SYS_JS)
+        say(f"{tag} 악보 단 {sy['full']}개가 화면 안에 온전히(≥2)", sy["full"] >= 2, sy)
+        say(f"{tag} 단이 g.sys로 묶여 있음", sy["nSys"] >= 2, sy["nSys"])
+        say(f"{tag} 네 단추 높이 40px·글자 13px",
+            (t["hMax"] - t["hMin"]) <= 2 and min(t["hs"]) == 40 and len(set(t["fs"])) == 1 and t["fs"][0] == "13px",
+            (t["hs"], t["fs"]))
         if w == 740 and not root:
             pg.screenshot(path=f"{OUT}/v12-landscape-740x360.png")
         else:
@@ -1276,6 +1334,49 @@ def mobile(b):
     ctx.close()
 
 
+def v13(b):
+    """v13: 표지 시작 단추가 작고 한 줄인지(글자 확대·가로 모드 포함), 보고용 그림."""
+    print("\n== v13 표지 시작 단추·그림 ==")
+    cases = [(320, 540, None), (320, 540, "125%"), (360, 540, "22px"),
+             (640, 360, None), (640, 360, "22px")]
+    for w, h, root in cases:
+        tag = f"{w}x{h}" + (f" root={root}" if root else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        if root:
+            pg.add_style_tag(content="html{font-size:%s !important}" % root)
+        pg.wait_for_timeout(400)
+        r = pg.evaluate(START_JS)
+        say(f"{tag} 시작 단추 한 줄(줄바꿈 없음)", r["lines"] == 1 and r["textH"] <= 1.25, r)
+        say(f"{tag} 시작 단추는 작게(높이 {r['h']}px ≤ 40)", r["h"] <= 40, r)
+        say(f"{tag} 시작 단추가 화면 안·넘침 없음",
+            r["bottom"] <= r["vh"] and r["top"] >= 0 and r["docSW"] <= r["vw"] and r["sw"] <= r["cw"] + 1, r)
+        if w == 320 and h == 540 and root is None:
+            pg.screenshot(path=f"{OUT}/v13-cover-320.png")
+        if w == 640 and root is None:
+            pg.click("#startBtn")
+            pg.wait_for_timeout(900)
+            pg.screenshot(path=f"{OUT}/v13-landscape-640x360.png")
+            sy = pg.evaluate(SYS_JS)
+            say("가로 640×360: 악보 단 2개 이상이 화면 안에", sy["full"] >= 2, sy)
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+    # 360 폭 연주 화면 — 단추 크기·글자 크기가 한눈에 보이게
+    ctx = b.new_context(viewport={"width": 360, "height": 740}, device_scale_factor=2, locale="ko-KR")
+    pg = ctx.new_page()
+    goto(pg, BASE)
+    pg.wait_for_timeout(350)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(900)
+    pg.screenshot(path=f"{OUT}/v13-360-playing.png")
+    ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -1291,6 +1392,7 @@ def run():
         score_ui(b)
         collisions(b)
         notation_detail(b)
+        v13(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

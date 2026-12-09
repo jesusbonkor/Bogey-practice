@@ -213,15 +213,17 @@ def main():
         pg.wait_for_timeout(320)
         c = pg.evaluate("""() => ({ on: window.__bogey.P.on, bar: window.__bogey.curBar(),
             label: document.querySelector('#repeatNum').textContent.trim(),
+            aria: document.querySelector('#repeatBtn').getAttribute('aria-label'),
             barText: document.querySelector('#barText').textContent }) """)
         say("44마디 뒤 2회차 1마디로 이어짐(멈추지 않음)", ok and c["on"] and c["bar"] in (1, 2), c)
-        say("재생 중 버튼에 회차 표시(2/2회)", c["label"].endswith("2/2회"), c["label"])
+        say("재생 중 버튼 글자는 그대로 '2회 반복'·살아 있는 회차는 aria에",
+            c["label"] == "2회 반복" and "2회째" in (c["aria"] or ""), c)
         c2 = pg.evaluate("() => ({ round: window.__bogey.roundAt(window.__bogey.A.ctx.currentTime), prog: document.querySelector('#progFill').style.width })")
         say("2회차도 처음부터 다시 연주(악보 위치 1마디·진행률 초기화)",
             c2["round"] == 1 and float(c2["prog"].rstrip('%')) < 15, c2)
         pg.evaluate("() => window.__bogey.stop(true)")
         r = pg.evaluate("() => ({ on: window.__bogey.P.on, label: document.querySelector('#repeatNum').textContent.trim() })")
-        say("멈추면 남은 회차도 바로 취소", (not r["on"]) and r["label"].endswith("2회"), r)
+        say("멈추면 남은 회차도 바로 취소", (not r["on"]) and r["label"] == "2회 반복", r)
         pg.screenshot(path="/workspace/work/bogey-practice-web/shots/score-rounds.png")
 
         # 계속 모드 = 끝없이 반복
@@ -233,8 +235,9 @@ def main():
         say("계속 = 회차 제한 없음·끝 시각 없음", r["inf"] and r["stop"], r)
         ok = wait_until("() => window.__bogey.roundAt(window.__bogey.A.ctx.currentTime) === 1", 7000)
         pg.wait_for_timeout(320)
-        c = pg.evaluate("() => [window.__bogey.P.on, document.querySelector('#repeatNum').textContent.trim(), window.__bogey.curBar()]")
-        say("계속 모드도 1회차 뒤 2회차로 이어짐", ok and c[0] and c[1].endswith("2회째") and c[2] in (1, 2), c)
+        c = pg.evaluate("""() => [window.__bogey.P.on, document.querySelector('#repeatNum').textContent.trim(),
+            window.__bogey.curBar(), document.querySelector('#repeatBtn').getAttribute('aria-label')]""")
+        say("계속 모드도 1회차 뒤 2회차로 이어짐", ok and c[0] and c[1] == "계속 반복" and "2회째" in (c[3] or "") and c[2] in (1, 2), c)
         pg.evaluate("() => window.__bogey.stop(true)")
         # 재생 중 1회로 바꾸면 지금 회차는 끝까지 연주하고 멈춘다
         pg.evaluate("""() => { const g = window.__bogey; g.state.repeatCount = 0;

@@ -75,18 +75,21 @@ body{
   color:#fff6df;text-shadow:0 3px 0 rgba(0,0,0,.25);
 }
 .cover-sub{margin:8px 0 0;font-size:.82rem;color:#c9d3f7;letter-spacing:.02em}
+/* 시작 단추 — 작고 단단하게. 글자 크기는 px로 고정해 안드로이드 브라우저의
+   글자 확대(루트 22px/150%)에도 커지지 않고, nowrap으로 두 줄이 되지 않는다 */
 .start-btn{
-  margin:22px 0 0;border:0;cursor:pointer;font:inherit;font-weight:800;
-  font-size:clamp(1.02rem,4.6vw,1.18rem);letter-spacing:-.01em;
+  margin:20px 0 0;border:0;cursor:pointer;font:inherit;font-weight:800;
+  font-size:15px;line-height:1.2;letter-spacing:-.01em;
   color:#3a2704;background:linear-gradient(180deg,#ffd977 0%,#f2b93c 52%,#e2a220 100%);
-  padding:.92em 1.5em;border-radius:999px;
-  box-shadow:0 6px 0 var(--gold-d),0 14px 26px rgba(0,0,0,.34),inset 0 2px 0 rgba(255,255,255,.75);
-  display:inline-flex;align-items:center;gap:.5em;
+  padding:10px 20px;border-radius:999px;
+  box-shadow:0 4px 0 var(--gold-d),0 10px 18px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.7);
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  width:auto;max-width:100%;white-space:nowrap;flex:0 0 auto;
   transition:transform .12s ease, box-shadow .12s ease;
   position:relative;
 }
-.start-btn span{font-size:1.12em}
-.start-btn:active{transform:translateY(5px);box-shadow:0 1px 0 var(--gold-d),0 6px 14px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.7)}
+.start-btn span{font-size:1.04em;line-height:1}
+.start-btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--gold-d),0 5px 10px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.7)}
 .cover-hint{margin:16px 0 0;font-size:.74rem;color:#9faad6;line-height:1.5}
 .cover-meta{margin:8px 0 0;font-size:.66rem;color:#7180b8;letter-spacing:.06em}
 .cover-inner{justify-content:center}
@@ -113,7 +116,7 @@ body{
 
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:rgba(255,255,255,.06);padding:3px;border-radius:11px}
 .tab{
-  border:0;background:transparent;color:#c3cdf0;font:inherit;font-size:.7rem;font-weight:700;
+  border:0;background:transparent;color:#c3cdf0;font:inherit;font-size:13px;font-weight:700;
   padding:.32em .2em;border-radius:8px;cursor:pointer;white-space:nowrap;letter-spacing:-.01em;
   transition:background .18s,color .18s,transform .12s;
 }
@@ -223,58 +226,57 @@ body{
 .progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,#c0322c,#f2a23c,#f2c14e);border-radius:4px;transition:width .1s linear}
 .jump-row{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:0}
 .jump{
-  border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6ebff;font:inherit;font-size:.66rem;font-weight:800;
+  border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6ebff;font:inherit;font-size:12.5px;font-weight:700;
   padding:.28em .1em;border-radius:8px;cursor:pointer;letter-spacing:.01em;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .jump.is-on{background:linear-gradient(180deg,#ffd873,#e9ad2d);border-color:#ffd873;color:#3a2704;box-shadow:0 2px 0 rgba(120,84,6,.5)}
 .jump:active{transform:translateY(1px)}
 
-/* 재생부 — 네 단추는 모두 같은 높이(--btnH)로 맞춘다(들쑥날쑥 방지) */
-.transport{--btnH:clamp(42px,11.5vw,46px);display:flex;align-items:center;gap:6px;padding:0 1px;flex:0 0 auto}
+/* 재생부 — 네 단추는 높이·글자 크기를 같게 맞춘다(들쑥날쑥 방지).
+   글자 크기는 px로 고정해 안드로이드 글자 확대에도 달라지지 않게 한다. */
+.transport{--btnH:40px;display:flex;align-items:center;gap:6px;padding:0 1px;flex:0 0 auto}
+.transport button{
+  height:var(--btnH);font-family:inherit;font-size:13px;font-weight:700;line-height:1;
+  letter-spacing:-.01em;white-space:nowrap;cursor:pointer;
+}
 .play-btn{
-  width:var(--btnH);height:var(--btnH);border-radius:50%;border:0;cursor:pointer;flex:0 0 auto;
+  width:var(--btnH);border-radius:50%;border:0;flex:0 0 auto;
   background:radial-gradient(circle at 50% 32%,#ffdb85,#eeb02c 62%,#c98a10 100%);
-  color:#3a2704;font-size:clamp(1.02rem,4.2vw,1.24rem);font-weight:900;line-height:1;
-  display:flex;align-items:center;justify-content:center;
-  box-shadow:0 5px 0 #8d6208,0 10px 18px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7);
+  color:#3a2704;font-size:13px;font-weight:900;
+  display:inline-flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 0 #8d6208,0 9px 16px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7);
   transition:transform .1s ease, box-shadow .1s ease, background .16s ease, color .16s ease;
 }
-.play-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #8d6208,0 6px 12px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.6)}
+.play-btn:active{transform:translateY(3px);box-shadow:0 2px 0 #8d6208,0 5px 10px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.6)}
 /* 재생 중 = 일시정지(⏸) — 남색·금색. 빨강은 쓰지 않는다(빨강은 녹음 버튼 색). */
 .play-btn.is-playing{
   background:radial-gradient(circle at 50% 32%,#4d6bd0,#2a3f8e 62%,#1a2a5e 100%);
-  color:#ffe6a6;box-shadow:0 5px 0 #101b42,0 10px 18px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.26);
+  color:#ffe6a6;box-shadow:0 4px 0 #101b42,0 9px 16px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.26);
 }
-.play-btn.is-playing:active{box-shadow:0 2px 0 #101b42,0 6px 12px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.2)}
+.play-btn.is-playing:active{box-shadow:0 2px 0 #101b42,0 5px 10px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.2)}
 /* 일시정지된 자리 — 다시 재생(▶)하되 멈춰 있음을 금색 테두리로만 알린다 */
-.play-btn.is-paused{box-shadow:0 5px 0 #8d6208,0 0 0 3px rgba(242,193,78,.55),0 10px 18px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7)}
-.play-btn span{transform:translateY(-1px);letter-spacing:-.08em;display:flex;align-items:center;justify-content:center;gap:clamp(4px,1.4vw,6px)}
+.play-btn.is-paused{box-shadow:0 4px 0 #8d6208,0 0 0 3px rgba(242,193,78,.55),0 9px 16px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7)}
+.play-btn span{font-size:17px;transform:translateY(-1px);letter-spacing:-.08em;display:flex;align-items:center;justify-content:center;gap:5px}
 /* 일시정지 그림표(❙❙) — 글자 대신 막대로 그려 어떤 글꼴에서도 같은 모양 */
-.play-btn .pb{display:block;width:clamp(4px,1.4vw,5px);height:clamp(13px,4vw,17px);border-radius:2px;background:currentColor;box-shadow:0 1px 0 rgba(255,255,255,.18)}
-/* 정지(처음으로) — 남색 슬레이트 */
+.play-btn .pb{display:block;width:5px;height:15px;border-radius:2px;background:currentColor;box-shadow:0 1px 0 rgba(255,255,255,.18)}
+/* 정지(처음으로) — 남색 슬레이트. 반복·메트로놈과 같은 13px 한 줄 */
 .stop-btn{
-  flex:0 0 auto;width:calc(var(--btnH) - 2px);height:var(--btnH);border-radius:12px;cursor:pointer;
+  flex:0 0 auto;width:auto;padding:0 11px;border-radius:11px;
   border:1.5px solid rgba(255,255,255,.16);
   background:linear-gradient(180deg,#31406f,#1d2a58 70%,#16204a 100%);color:#e9edff;
-  font:inherit;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.06em;
+  display:inline-flex;align-items:center;justify-content:center;
   box-shadow:0 3px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.14);
   transition:transform .1s ease, box-shadow .1s ease, opacity .15s ease, background .16s ease;
 }
-.stop-btn b{font-size:clamp(.72rem,2.9vw,.88rem);font-weight:900;color:#f4e9cd;line-height:1}
-.stop-btn small{font-size:clamp(.46rem,1.8vw,.56rem);font-weight:700;letter-spacing:-.02em;color:#c6cff0;
-  line-height:1.1;white-space:nowrap;flex:0 0 auto}
 .stop-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.1)}
 .stop-btn[disabled]{opacity:.34;cursor:default;box-shadow:0 2px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.08)}
-.stop-btn[disabled] b,.stop-btn[disabled] small{color:#dbe2fb}
-.toggles{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;flex:1 1 auto;min-width:0}
+.toggles{display:flex;gap:6px;flex:1 1 auto;min-width:0}
 .tg{
-  border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7def7;
-  font:inherit;cursor:pointer;border-radius:9px;padding:.1em .16em;height:var(--btnH);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04em;min-width:0;
+  flex:1 1 0;min-width:0;border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7def7;
+  border-radius:11px;padding:0 6px;overflow:hidden;
+  display:inline-flex;align-items:center;justify-content:center;
 }
-.tg b{font-size:.78em;line-height:1.1;white-space:nowrap;flex:0 0 auto}
-.tg span{font-size:.56em;line-height:1.1;opacity:.9;white-space:nowrap;letter-spacing:-.02em;flex:0 0 auto}
 .tg.is-on{background:linear-gradient(180deg,#2b4694,#213570);border-color:#7f96e8;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
 
 .tempo-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
@@ -356,9 +358,9 @@ body{
   .sheet{padding:.3em .4em .26em}
   .sheet-head{font-size:.64rem}
   .jump-row{gap:3px}
-  .jump{font-size:.62rem;padding:.26em .1em}
+  .jump{font-size:12.5px;padding:.26em .1em}
   .tabs{padding:2px;gap:3px}
-  .tab{font-size:.66rem;padding:.3em .2em}
+  .tab{font-size:13px;padding:.3em .2em}
   .topbar-t{font-size:.74rem}
   .sum-pill{font-size:.62rem;padding:.3em .55em}
   .transport{gap:5px}
@@ -368,7 +370,7 @@ body{
   .cover-kicker{margin-top:6px;font-size:.72rem}
   .cover-title{font-size:clamp(1.32rem,6.2vw,1.75rem)}
   .cover-sub{margin-top:6px;font-size:.78rem}
-  .start-btn{margin-top:14px;padding:.8em 1.3em}
+  .start-btn{margin-top:10px;padding:8px 16px;font-size:14px}
   .cover-meta{display:none}
 }
 
@@ -392,7 +394,7 @@ body{
   .app{
     max-width:none;margin:0;
     display:grid;
-    grid-template-columns:minmax(0,1fr) clamp(178px,30vw,290px);
+    grid-template-columns:minmax(0,1fr) clamp(248px,34vw,300px);
     grid-template-rows:auto auto 1fr auto;
     grid-template-areas:"sheet top" "sheet tabs" "sheet jump" "sheet transport";
     gap:3px 8px;
@@ -405,12 +407,12 @@ body{
   .topbar{grid-area:top;align-self:start}
   .tabs{grid-area:tabs;align-self:start}
   .sheet{grid-area:sheet;min-height:0}
-  #staffWrap{min-height:200px}
+  #staffWrap{min-height:0}
   .jump-row{grid-area:jump;align-self:end;margin-top:0}
   .topbar-t{display:none}
   .topbar{justify-content:flex-end}
   .sum-pill{max-width:100%;font-size:.64rem}
-  .transport{grid-area:transport;align-self:end;--btnH:42px;gap:5px}
+  .transport{grid-area:transport;align-self:end;--btnH:40px;gap:5px}
   /* 음량·총보 화면은 세로로 쌓고 스크롤 */
   .app:has(#tab-practice[hidden]){display:flex;flex-direction:column;overflow-y:auto}
   .app:has(#tab-practice[hidden]) .pane{flex:1 1 auto;min-height:0}
