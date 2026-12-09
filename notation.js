@@ -321,8 +321,9 @@
         '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/>' +
         '<rect x="' + n1(x - sp * 0.26) + '" y="' + n1(top) + '" width="' + n1(sp * 0.44) + '" height="' + n1(bot - top) + '" fill="currentColor"/></g>';
     }
-    return '<line x1="' + n1(x) + '" y1="' + n1(top) + '" x2="' + n1(x) + '" y2="' + n1(bot) +
-      '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/>';
+    // 보통 마디줄도 .bl 로 묶어 둔다 — 겹침 검사가 모든 마디줄을 본다
+    return '<g class="bl"><line x1="' + n1(x) + '" y1="' + n1(top) + '" x2="' + n1(x) + '" y2="' + n1(bot) +
+      '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/></g>';
   }
 
   function repeatStart(x, top, bot, sp) {
