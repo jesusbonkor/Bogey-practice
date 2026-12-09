@@ -49,6 +49,21 @@ def main():
         say("A 도돌이 18→3", r["i17"] == 18 and r["i18"] == 3, r)
         say("마지막 마디 44", r["e"] == 44, r)
 
+        # ── 도돌이·1번/2번 괄호: 인쇄 총보(‖:3 · :‖18 / 1.18 · 2.19 ‖:20 · :‖27 / 1.27 · 2.28)와 같은 순서인지
+        order = pg.evaluate("() => window.__bogey.formBars()")
+        expect = (list(range(1, 3)) + list(range(3, 19)) + list(range(3, 18)) + [19] +
+                  list(range(20, 28)) + list(range(20, 27)) + [28] + list(range(29, 45)))
+        say("재생 순서가 인쇄본 도돌이·1·2번 괄호와 정확히 같음(66마디)", order == expect,
+            [i for i, (a, b) in enumerate(zip(order, expect)) if a != b][:5])
+        say("1번 괄호(18) 뒤 3마디로 되돌아감", order[order.index(18) + 1] == 3, order[16:21])
+        say("1번 괄호(27) 뒤 20마디로 되돌아감", order[order.index(27) + 1] == 20, order[33:38])
+        say("1번 괄호는 첫 회차에만, 2번 괄호는 두 번째에만",
+            order.count(18) == 1 and order.count(19) == 1 and order.count(27) == 1 and order.count(28) == 1,
+            (order.count(18), order.count(19), order.count(27), order.count(28)))
+        rp = pg.evaluate("() => ({s: window.__bogey.scoreData.repeatStarts, e: window.__bogey.scoreData.repeatEnds, e1: window.__bogey.scoreData.ending1, e2: window.__bogey.scoreData.ending2})")
+        say("파트보 도돌이표 위치 = 인쇄본(‖:3·20, :‖18·27)", rp["s"] == [3, 20] and rp["e"] == [18, 27], rp)
+        say("파트보 1·2번 괄호 위치 = 인쇄본(18/19, 27/28)", rp["e1"] == [18, 27] and rp["e2"] == [19, 28], rp)
+
         # 점프 → 총보 쪽 따라가기
         pg.click(".jump[data-label='B']"); pg.wait_for_timeout(700)
         pg.click(".tab[data-tab='score']"); pg.wait_for_timeout(700)
@@ -67,6 +82,7 @@ def main():
         pg.evaluate("()=>window.__bogey.stop(true)"); pg.wait_for_timeout(150)
         pg.click("#playBtn"); pg.wait_for_timeout(1500)
         before = pg.evaluate("()=>({on:window.__bogey.P.on, bar:window.__bogey.curBar()})")
+        pg.click("#sumPill"); pg.wait_for_timeout(200)
         pg.click(".tempo[data-tempo='0.75']"); pg.wait_for_timeout(1200)
         after = pg.evaluate("()=>({on:window.__bogey.P.on, bar:window.__bogey.curBar(), bd:window.__bogey.beatDur()})")
         say("빠르기 바꿔도 계속 재생", before["on"] and after["on"], (before, after))
@@ -137,6 +153,54 @@ def main():
         pg.evaluate("() => window.__bogey.stop(true)")
 
         say("콘솔 오류 없음", not errs, errs[:3])
+
+        # ── 메트로놈: 느린 빠르기에서도 예약이 새지 않는지
+        print("\n== 메트로놈(느린 빠르기) ==")
+        pg.evaluate("""() => { const g = window.__bogey; g.stop(true);
+            g.state.metro = true; g.state.countIn = false; g.state.tempo = 1; }""")
+        pg.wait_for_timeout(120)
+        # 1) 1.0x 재생 → 예약된 클릭이 예고 범위(0.22초) 안쪽만인지
+        pg.evaluate("""() => { const g = window.__bogey; g.A.clickLog = []; g.buildEvents(); g.start(1); }""")
+        pg.wait_for_timeout(900)
+        r = pg.evaluate("""() => { const g = window.__bogey;
+            return { nodes: g.A.clickNodes.length, beat: g.P.metroBeat, log: g.A.clickLog.slice() }; }""")
+        say("메트로놈: 미리 전부 예약하지 않음(예약 3개 이하)", r["nodes"] <= 3, r["nodes"])
+        # 2) 재생 중 0.75x 로 느리게 → 옛 빠르기 클릭이 남지 않는지
+        pg.evaluate("() => { window.__bogey.A.clickLog = []; }")
+        pg.click("#sumPill"); pg.wait_for_timeout(200)
+        pg.click(".tempo[data-tempo='0.75']")
+        pg.wait_for_timeout(1500)
+        r = pg.evaluate("""() => { const g = window.__bogey;
+            const log = g.A.clickLog.slice();
+            const d = []; for (let i = 1; i < log.length; i++) d.push(+(log[i] - log[i-1]).toFixed(3));
+            return { on: g.P.on, bd: +g.beatDur().toFixed(4), nodes: g.A.clickNodes.length,
+                     gaps: d, log: log.length }; }""")
+        say("0.75x 로 바꿔도 재생 계속", r["on"], r)
+        say("0.75x 메트로놈 박 간격 = 0.7143초", bool(r["gaps"]) and all(abs(x - 60 / 84) < 0.02 for x in r["gaps"]), r["gaps"][:6])
+        say("0.75x 에서 옛 클릭이 겹치지 않음(간격에 반박 없음)", bool(r["gaps"]) and min(r["gaps"]) > 0.5, (r["gaps"][:6], r["nodes"]))
+        # 3) 0.85x 로 또 바꿔 보고, 멈춘 뒤 예약이 비는지
+        pg.evaluate("() => { window.__bogey.A.clickLog = []; }")
+        pg.click("#sumPill"); pg.wait_for_timeout(200)
+        pg.click(".tempo[data-tempo='0.85']")
+        pg.wait_for_timeout(1200)
+        r = pg.evaluate("""() => { const g = window.__bogey; const log = g.A.clickLog.slice();
+            const d = []; for (let i = 1; i < log.length; i++) d.push(+(log[i] - log[i-1]).toFixed(3));
+            return { gaps: d, bd: +g.beatDur().toFixed(4) }; }""")
+        say("0.85x 메트로놈 박 간격 = 0.6303초", bool(r["gaps"]) and all(abs(x - 0.6303) < 0.02 for x in r["gaps"]), r["gaps"][:6])
+        pg.click("#playBtn"); pg.wait_for_timeout(250)
+        after = pg.evaluate("() => ({ on: window.__bogey.P.on, nodes: window.__bogey.A.clickNodes.length })")
+        say("멈추면 예약된 클릭이 남지 않음", (not after["on"]) and after["nodes"] == 0, after)
+        pg.wait_for_timeout(900)
+        r = pg.evaluate("() => ({ nodes: window.__bogey.A.clickNodes.length, on: window.__bogey.P.on })")
+        say("멈춘 뒤 1초 지나도 클릭이 되살아나지 않음", r["nodes"] == 0 and not r["on"], r)
+        # 4) 메트로놈 켠 채 예비박·정지
+        pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = true; g.state.tempo = 0.75; }""")
+        pg.click("#playBtn"); pg.wait_for_timeout(500)
+        pg.click("#playBtn"); pg.wait_for_timeout(300)
+        r = pg.evaluate("() => ({ nodes: window.__bogey.A.clickNodes.length, on: window.__bogey.P.on })")
+        say("예비박 중 멈춰도 클릭이 남지 않음", r["nodes"] == 0 and not r["on"], r)
+        pg.evaluate("""() => { const g = window.__bogey; g.state.metro = false; g.state.countIn = false; g.state.tempo = 1; }""")
+        say("메트로놈 검수 중 콘솔 오류 없음", not errs, errs[:3])
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

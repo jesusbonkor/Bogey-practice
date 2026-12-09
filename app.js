@@ -67,7 +67,8 @@
   function fmtBar(bar) { return bar + ' / ' + BARS + ' 마디'; }
 
   /* ══════════ 2. 오디오 ══════════ */
-  var A = { ctx: null, master: null, bus: {}, reverb: null, revSend: null, comp: null };
+  var A = { ctx: null, master: null, bus: {}, reverb: null, revSend: null, comp: null,
+            metro: null, clickNodes: [], clickLog: [] };
 
   var INST = {
     tpt1: { cut: 3600, q: 1.1, atk: 0.012, dec: 0.10, sus: 0.72, rel: 0.10, amp: 0.155, pan: -0.28,
@@ -125,6 +126,9 @@
       else { g.connect(master); g.connect(revSend); }
       A.bus[pid] = g;
     });
+    // 메트로놈 전용 버스 — 멈출 때 이 버스에 예약된 클릭을 한꺼번에 끊는다
+    var metro = ctx.createGain(); metro.gain.value = 1; metro.connect(master);
+    A.metro = metro; A.clickNodes = [];
     applyMix();
     return ctx;
   }
@@ -234,11 +238,31 @@
     g.gain.setValueAtTime(0.0001, when);
     g.gain.exponentialRampToValueAtTime(accent ? 0.30 : 0.17, when + 0.003);
     g.gain.exponentialRampToValueAtTime(0.0001, when + (accent ? 0.085 : 0.055));
-    g.connect(A.master);
+    g.connect(A.metro || A.master);
     var o = ctx.createOscillator();
     o.type = 'sine';
     o.frequency.setValueAtTime(accent ? 1720 : 1180, when);
     o.connect(g); o.start(when); o.stop(when + 0.12);
+    // 멈춤·빠르기 변경 때 확실히 끊으려고 예약한 클릭을 기억해 둔다
+    var now = ctx.currentTime;
+    A.clickNodes.push({ o: o, g: g, when: when });
+    A.clickLog.push(when);
+    if (A.clickLog.length > 400) A.clickLog.shift();
+    if (A.clickNodes.length > 4) {
+      A.clickNodes = A.clickNodes.filter(function (n) { return n.when > now - 1; });
+    }
+  }
+
+  /* 예약된 메트로놈 클릭을 모두 끊는다 */
+  function killClicks() {
+    if (!A.ctx) { A.clickNodes = []; return; }
+    var t = A.ctx.currentTime;
+    (A.clickNodes || []).forEach(function (n) {
+      try { n.g.gain.cancelScheduledValues(t); n.g.gain.setTargetAtTime(0.0001, t, 0.008); } catch (e) {}
+      try { n.o.stop(t + 0.06); } catch (e) {}
+    });
+    A.clickNodes = [];
+    A.clickLog = [];            /* 진단용 기록도 지운다(멈춘 뒤 옛 기록이 섞이지 않게) */
   }
 
   /* ══════════ 3. 반주(재생) 엔진 ══════════ */
@@ -300,11 +324,9 @@
     if (countBeats) {
       for (var i = 0; i < countBeats; i++) click(P.countStart + i * bd, i === 0);
     }
-    if (state.metro) {
-      for (var bb = P.baseIdx; bb < P.bars.length * BEATS; bb++) {
-        click(t0 + (bb - P.baseIdx) * bd, bb % BEATS === 0);
-      }
-    }
+    // 메트로놈은 tick()에서 악기 소리와 같은 예고 범위(horizon) 안에서만 예약한다
+    // → 멈추거나 빠르기를 바꿔도 옛 빠르기의 클릭이 뒤에 남지 않는다.
+    P.metroBeat = P.baseIdx;
     P.stopAt = t0 + (P.bars.length * BEATS - P.baseIdx) * bd;
     ui.playState(true);
     if (P.timer) clearInterval(P.timer);
@@ -317,6 +339,17 @@
     var ctx = A.ctx, now = ctx.currentTime;
     var horizon = now + 0.22;
     var bd = beatDur();
+    // 메트로놈: 예고 범위 안의 박만 지금 빠르기로 찍는다
+    if (state.metro) {
+      var totalBeats = P.bars.length * BEATS;
+      if (P.metroBeat == null) P.metroBeat = P.baseIdx;
+      while (P.metroBeat < totalBeats) {
+        var wt = P.startT + (P.metroBeat - P.baseIdx) * bd;
+        if (wt > horizon) break;
+        click(Math.max(wt, now + 0.005), P.metroBeat % BEATS === 0);
+        P.metroBeat++;
+      }
+    }
     while (P.idx < P.evs.length) {
       var e = P.evs[P.idx];
       var when = P.startT + (e.b - P.baseIdx) * bd;
@@ -333,6 +366,7 @@
     if (ended) { P.resumeBar = 1; RESUME.bar = 1; }
     P.on = false;
     if (P.timer) { clearInterval(P.timer); P.timer = null; }
+    killClicks();
     // 예약된 소리를 끊기 위해 파트 버스를 잠깐 닫는다
     if (A.ctx) {
       var t = A.ctx.currentTime;
@@ -504,11 +538,21 @@
       $('#scoreNow').textContent = '지금: ' + pg + '쪽 · ' + bar + '마디 (' + markOf(bar).label + ')';
       if (state.tab === 'score' && P.on) setPage(pg, true);
     },
+    summary: function () {
+      var who = partInfo(state.part).kr;
+      var mode = state.mode === 'mine' ? '내 파트만' : (state.mode === 'minus' ? '내 파트 빼고' : '전체');
+      var t = state.tempo === 1 ? '1.0x' : (state.tempo === 0.85 ? '0.85x' : '0.75x');
+      var a = $('#sumWho'), b = $('#sumMode'), c = $('#sumTempo');
+      if (a) a.textContent = who;
+      if (b) b.textContent = mode;
+      if (c) c.textContent = t;
+    },
     part: function () {
       $$('#partRow .part').forEach(function (el) {
         el.classList.toggle('is-on', el.dataset.part === state.part);
       });
       $('#nowPart').textContent = partInfo(state.part).kr;
+      ui.summary();
       staffSet(null, state.part);
     },
     mode: function () {
@@ -516,11 +560,13 @@
         el.classList.toggle('is-on', el.dataset.mode === state.mode);
         el.setAttribute('aria-pressed', el.dataset.mode === state.mode);
       });
+      ui.summary();
     },
     tempo: function () {
       $$('#tempoRow .tempo').forEach(function (el) {
         el.classList.toggle('is-on', parseFloat(el.dataset.tempo) === state.tempo);
       });
+      ui.summary();
     },
     toggles: function () {
       setTg('#repeatBtn', state.repeat);
@@ -544,6 +590,7 @@
       b.innerHTML = '<i style="background:' + p.color + '"></i>' + p.kr;
       b.addEventListener('click', function () {
         state.part = p.id; ui.part(); applyMix(); persist();
+        closeSheet();
       });
       row.appendChild(b);
     });
@@ -572,6 +619,7 @@
   $$('#modeRow .mode').forEach(function (el) {
     el.addEventListener('click', function () {
       state.mode = el.dataset.mode; ui.mode(); applyMix(); persist();
+      closeSheet();
     });
   });
 
@@ -585,6 +633,7 @@
         stop();
         whenRunning(function () { buildEvents(); start(at || 1); });
       }
+      closeSheet();
     });
   });
 
@@ -654,6 +703,22 @@
     });
   })();
 
+  /* 설정 시트 */
+  var SHEET = $('#setSheet');
+  function openSheet() {
+    if (!SHEET) return;
+    SHEET.hidden = false;
+    ui.summary();
+  }
+  function closeSheet() {
+    if (!SHEET || SHEET.hidden) return;
+    setTimeout(function () { SHEET.hidden = true; staffResize(); }, 90);
+  }
+  if ($('#sumPill')) $('#sumPill').addEventListener('click', openSheet);
+  if ($('#setClose')) $('#setClose').addEventListener('click', function () { SHEET.hidden = true; staffResize(); });
+  if ($('#setDone')) $('#setDone').addEventListener('click', function () { SHEET.hidden = true; staffResize(); });
+  if ($('#setBg')) $('#setBg').addEventListener('click', function () { SHEET.hidden = true; staffResize(); });
+
   /* 탭 */
   $$('.tab').forEach(function (t) {
     t.addEventListener('click', function () {
@@ -699,7 +764,7 @@
     cover.classList.add('is-out');
     $('#app').hidden = false;
     buildEvents();
-    ui.part(); ui.mode(); ui.tempo(); ui.toggles();
+    ui.part(); ui.mode(); ui.tempo(); ui.toggles(); ui.summary();
     ui.barInfo(1);
     staffBuild();
     setTimeout(function () { cover.style.display = 'none'; staffResize(); }, 460);
@@ -736,7 +801,7 @@
   requestAnimationFrame(raf);
 
   /* 첫 화면 상태 */
-  ui.part(); ui.mode(); ui.tempo(); ui.toggles(); ui.barInfo(1);
+  ui.part(); ui.mode(); ui.tempo(); ui.toggles(); ui.summary(); ui.barInfo(1);
   setPage(1, false);
 
   /* 화면 스크롤 잠금 (연습·표지) */
@@ -756,6 +821,7 @@ window.__bogey = {
   start: start, stop: stop, buildEvents: buildEvents, formBars: formBars,
   beatDur: beatDur, targetGain: targetGain, curBar: curBar, markOf: markOf, pageOf: pageOf,
   voice: voice, applyMix: applyMix, INST: INST,
+  openSheet: openSheet, closeSheet: closeSheet,
   /* 파트보(오선) 검수용 */
   scoreData: SCORE,
   staff: STAFF,

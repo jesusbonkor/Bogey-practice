@@ -64,7 +64,7 @@ COVER_JS = """
 
 FIRST_JS = """
 () => {
-  const sels = ['#partRow', '#modeRow', '.now-card', '.transport', '#tempoRow'];
+  const sels = ['#sumPill', '.sheet', '#staffWrap', '.transport', '#jumpRow'];
   const vh = window.innerHeight;
   return { vh, scrollY: Math.round(window.scrollY), items: sels.map(s => {
     const el = document.querySelector(s);
@@ -94,6 +94,14 @@ def say(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name + ((" | " + str(detail)) if detail else ""))
     if not cond:
         fails.append(name)
+
+def pick_part(pg, pid, wait=420):
+    """설정 시트를 열어 파트를 고른다(고르면 시트가 닫히고 악보로 돌아온다)."""
+    pg.click("#sumPill")
+    pg.wait_for_timeout(220)
+    pg.click(".part[data-part='%s']" % pid)
+    pg.wait_for_timeout(wait)
+
 
 def check(pg, tag):
     ov = pg.evaluate(OVERFLOW_JS)
@@ -171,11 +179,14 @@ def funcs(b):
     say("반복 끄면 44마디", form["single"] == 44, form["single"])
 
     bd = pg.evaluate("() => [window.__bogey.beatDur(), window.__bogey.beatDur()]")
-    pg.click(".tempo[data-tempo='0.75']"); pg.wait_for_timeout(80)
+    def set_tempo(v):
+        pg.click("#sumPill"); pg.wait_for_timeout(200)
+        pg.click(".tempo[data-tempo='%s']" % v); pg.wait_for_timeout(220)
+    set_tempo("0.75")
     bd75 = pg.evaluate("() => window.__bogey.beatDur()")
-    pg.click(".tempo[data-tempo='0.85']"); pg.wait_for_timeout(80)
+    set_tempo("0.85")
     bd85 = pg.evaluate("() => window.__bogey.beatDur()")
-    pg.click(".tempo[data-tempo='1']"); pg.wait_for_timeout(80)
+    set_tempo("1")
     bd100 = pg.evaluate("() => window.__bogey.beatDur()")
     say("0.75x 박 길이 = 60/84", abs(bd75 - 60 / 84) < 1e-6, round(bd75, 4))
     say("0.85x 박 길이 = 60/95.2", abs(bd85 - 60 / 95.2) < 1e-4, round(bd85, 4))
@@ -250,9 +261,24 @@ def funcs(b):
     ctx.close()
 
 
+OVERLAP_JS = """() => {
+  const g = window.__bogey, geo = g.staff.geo;
+  if (!geo) return { bad: ['no-geo'], count: 1, sp: 0 };
+  const sp = geo.sp, NHW = 2 * 0.55 * sp;
+  const out = [];
+  geo.bars.forEach(b => {
+    const n = b.map.x.length - 1;
+    for (let i = 1; i < n; i++) {
+      const d = b.map.x[i] - b.map.x[i - 1];
+      if (d < NHW * 0.92) out.push([b.bar, i, +d.toFixed(1), +NHW.toFixed(1)]);
+    }
+  });
+  return { sp: +sp.toFixed(2), count: out.length, bad: out.slice(0, 8) };
+}"""
+
 STEM_JS = """() => {
   const t = document.querySelector('#staffTrack');
-  const sp = window.__bogey.staff.geo.sp, dx = sp * 0.60 * 0.92;
+  const sp = window.__bogey.staff.geo.sp, dx = sp * 0.55 * 0.92;
   const stems = [...t.querySelectorAll('.stem')].map(l => ({
     x: +l.getAttribute('x1'), y1: +l.getAttribute('y1'), y2: +l.getAttribute('y2')}));
   let checked = 0, wrong = 0, loose = 0, bare = 0;
@@ -260,7 +286,7 @@ STEM_JS = """() => {
     const cx = +e.getAttribute('cx'), cy = +e.getAttribute('cy');
     // 같은 높이의 이웃 음표 기둥도 후보가 될 수 있으므로 후보를 모두 모은다
     const cand = stems.filter(s => Math.abs(Math.abs(s.x - cx) - dx) <= 0.8 &&
-                                   Math.abs(Math.abs(s.y1 - cy) - sp * 0.48 * 0.49) <= 1.5);
+                                   Math.abs(Math.abs(s.y1 - cy) - sp * 0.42 * 0.49) <= 1.5);
     if (!cand.length) { bare++; return; }
     checked++;
     const ok = cand.some(s => (s.y2 > s.y1) === (s.x < cx));   // 아래로=왼쪽, 위로=오른쪽
@@ -318,8 +344,7 @@ def score_ui(b):
     pg.screenshot(path=f"{OUT}/score-tpt1.png")
 
     # 트롬본 = 낮은음자리표 + ♭2
-    pg.click(".part[data-part='tbn']")
-    pg.wait_for_timeout(500)
+    pick_part(pg, "tbn", 560)
     s = pg.evaluate("() => window.__bogey.score()")
     say("트롬본: 낮은음자리표·내림나장조(♭2)", s["clef"] == "F" and s["fifths"] == -2, (s["clef"], s["fifths"]))
     say("트롬본: 단마다 ♭ 두 개", s["svgKeyAcc"] == 2 * s["systems"], (s["svgKeyAcc"], s["systems"]))
@@ -329,8 +354,46 @@ def score_ui(b):
 
     stem_check(pg, "트롬본")
 
-    pg.click(".part[data-part='tpt1']")
-    pg.wait_for_timeout(400)
+    # 음표·쉼표가 서로 겹치지 않는지 — 6파트 44마디 전부
+    allbad = []
+    for pid in ["tpt1", "tpt2", "euph1", "euph2", "tbn", "tuba"]:
+        pick_part(pg, pid, 340)
+        o = pg.evaluate(OVERLAP_JS)
+        print("   overlap", pid, o["sp"], o["count"], o["bad"])
+        if o["count"]:
+            allbad.append((pid, o["count"], o["bad"]))
+    say("6파트 44마디: 음표·쉼표가 서로 겹치지 않음", not allbad, allbad[:3])
+    pick_part(pg, "tpt1", 340)
+    # ── 설정 시트: 파트·듣기·빠르기를 고르면 악보만 남는다
+    print("\n== 설정 시트 ==")
+    say("기본 화면: 파트/듣기/빠르기 칩이 본문에 없음",
+        pg.evaluate("() => document.querySelector('#setSheet').hidden === true"))
+    pg.click("#sumPill"); pg.wait_for_timeout(320)
+    say("설정 시트 열림", pg.evaluate("() => document.querySelector('#setSheet').hidden === false"))
+    sh = pg.evaluate("""() => { const c = document.querySelector('.sheet-card').getBoundingClientRect();
+        return {top: Math.round(c.top), bottom: Math.round(c.bottom), vh: window.innerHeight,
+                parts: document.querySelectorAll('#partRow .part').length,
+                modes: document.querySelectorAll('#modeRow .mode').length,
+                tempos: document.querySelectorAll('#tempoRow .tempo').length}; }""")
+    say("설정 시트: 6파트·3듣기·3빠르기 모두 있음",
+        sh["parts"] == 6 and sh["modes"] == 3 and sh["tempos"] == 3, sh)
+    say("설정 시트가 화면 안에 들어옴", sh["bottom"] <= sh["vh"] + 1 and sh["top"] >= 0, sh)
+    pg.screenshot(path=f"{OUT}/v7-360-settings.png")
+    pg.click(".part[data-part='euph2']"); pg.wait_for_timeout(420)
+    r = pg.evaluate("() => ({hidden: document.querySelector('#setSheet').hidden, part: window.__bogey.state.part, pill: document.querySelector('#sumPill').textContent})")
+    say("파트를 고르면 시트가 닫히고 그 파트 악보", r["hidden"] and r["part"] == "euph2" and "유포늄 2" in r["pill"], r)
+    pg.click("#sumPill"); pg.wait_for_timeout(260)
+    pg.click(".mode[data-mode='minus']"); pg.wait_for_timeout(420)
+    r = pg.evaluate("() => ({hidden: document.querySelector('#setSheet').hidden, mode: window.__bogey.state.mode})")
+    say("듣기를 고르면 시트가 닫히고 모드 반영", r["hidden"] and r["mode"] == "minus", r)
+    pg.click("#sumPill"); pg.wait_for_timeout(260)
+    pg.click(".tempo[data-tempo='0.85']"); pg.wait_for_timeout(420)
+    r = pg.evaluate("() => ({hidden: document.querySelector('#setSheet').hidden, tempo: window.__bogey.state.tempo, bd: +window.__bogey.beatDur().toFixed(4)})")
+    say("빠르기를 고르면 시트가 닫히고 빠르기 반영", r["hidden"] and r["tempo"] == 0.85 and abs(r["bd"] - 60/95.2) < 1e-4, r)
+    pick_part(pg, "tpt1", 380)
+    pg.evaluate("() => { const g = window.__bogey; g.state.mode='all'; g.state.tempo=1; g.ui_mode && g.ui_mode(); }")
+
+    pick_part(pg, "tpt1", 400)
     s = pg.evaluate("() => window.__bogey.score()")
     say("트럼펫으로 되돌리면 다시 높은음자리표", s["clef"] == "G" and s["svgKeyAcc"] == 0, (s["clef"], s["svgKeyAcc"]))
     stem_check(pg, "트럼펫1")

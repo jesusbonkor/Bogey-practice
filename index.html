@@ -7,7 +7,7 @@
 <title>보기 대령 행진곡 · 금관 6중주 파트 연습</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 
@@ -86,27 +86,19 @@
 <main id="app" class="app" hidden>
   <header class="topbar">
     <div class="topbar-t"><span class="dot"></span>보기 대령 행진곡</div>
-    <div class="topbar-s">금관 6중주</div>
+    <button id="sumPill" class="sum-pill" aria-label="설정 열기">⚙️ <b id="sumWho">트럼펫 1</b> · <span id="sumMode">전체</span> · <span id="sumTempo">1.0x</span></button>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab is-on" data-tab="practice" role="tab">🎺 파트 연습</button>
-    <button class="tab" data-tab="mix" role="tab">🎛️ 파트 음량</button>
-    <button class="tab" data-tab="score" role="tab">🎼 총보 보기</button>
+    <button class="tab is-on" data-tab="practice" role="tab">🎺 파트 연주</button>
+    <button class="tab" data-tab="mix" role="tab">🎛️ 음량</button>
+    <button class="tab" data-tab="score" role="tab">📜 총보</button>
   </nav>
 
-  <!-- 파트 연습 -->
+  <!-- 파트 연주: 악보가 화면을 가득 채운다 -->
   <section id="tab-practice" class="pane pane-practice">
-    <div class="part-row" id="partRow" role="group" aria-label="내 파트"></div>
-
-    <div class="mode-row" id="modeRow" role="group" aria-label="듣기 모드">
-      <button class="mode is-on" data-mode="all"><b>🎺</b>전체 합주</button>
-      <button class="mode" data-mode="mine"><b>🎯</b>내 파트만</button>
-      <button class="mode" data-mode="minus"><b>🤝</b>내 파트 빼고</button>
-    </div>
-
-    <div class="now-card">
-      <div class="now-head">
+    <div class="sheet">
+      <div class="sheet-head">
         <span class="mark-tag" id="markTag">도입</span>
         <span class="now-part" id="nowPart">트럼펫 1</span>
         <span class="now-bar" id="barText">1 / 44 마디</span>
@@ -114,15 +106,16 @@
       <div class="staff-wrap" id="staffWrap">
         <div class="staff-track" id="staffTrack"></div>
       </div>
-      <div class="now-main">
+      <div class="sheet-foot">
         <div class="bar-num"><b id="barNum">1</b><span>마디</span></div>
         <div class="beat-row" id="beatRow">
           <i data-b="0" data-n="1"></i><i data-b="1" data-n="2"></i><i data-b="2" data-n="3"></i><i data-b="3" data-n="4"></i>
         </div>
+        <div class="progress"><span id="progFill"></span></div>
       </div>
-      <div class="progress"><span id="progFill"></span></div>
-      <div class="jump-row" id="jumpRow"></div>
     </div>
+
+    <div class="jump-row" id="jumpRow"></div>
 
     <div class="transport">
       <button id="playBtn" class="play-btn" aria-label="재생"><span id="playIcon">▶</span></button>
@@ -131,12 +124,6 @@
         <button id="metroBtn" class="tg" aria-pressed="false"><b>🥁</b><span>메트로놈</span></button>
         <button id="countBtn" class="tg is-on" aria-pressed="true"><b>4·3·2·1</b><span>예비 박</span></button>
       </div>
-    </div>
-
-    <div class="tempo-row" id="tempoRow" role="group" aria-label="빠르기">
-      <button class="tempo" data-tempo="0.75">0.75x <s>♩=84</s></button>
-      <button class="tempo" data-tempo="0.85">0.85x <s>♩=95</s></button>
-      <button class="tempo is-on" data-tempo="1">1.0x <s>♩=112</s></button>
     </div>
   </section>
 
@@ -162,10 +149,37 @@
   </section>
 </main>
 
-<script src="data.js?v=6"></script>
-<script src="score.js?v=6"></script>
-<script src="glyphs.js?v=6"></script>
-<script src="notation.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<!-- ══════════ 설정 시트 ══════════ -->
+<div id="setSheet" class="sheet-modal" hidden>
+  <div class="sheet-bg" id="setBg"></div>
+  <div class="sheet-card" role="dialog" aria-label="설정">
+    <div class="sheet-top">
+      <b>⚙️ 설정</b>
+      <button id="setClose" class="set-close" aria-label="닫기">닫기</button>
+    </div>
+    <p class="set-label">내 파트</p>
+    <div class="part-row" id="partRow" role="group" aria-label="내 파트"></div>
+    <p class="set-label">듣기</p>
+    <div class="mode-row" id="modeRow" role="group" aria-label="듣기 모드">
+      <button class="mode is-on" data-mode="all"><b>🎺</b>전체 합주</button>
+      <button class="mode" data-mode="mine"><b>🎯</b>내 파트만</button>
+      <button class="mode" data-mode="minus"><b>🤝</b>내 파트 빼고</button>
+    </div>
+    <p class="set-label">빠르기</p>
+    <div class="tempo-row" id="tempoRow" role="group" aria-label="빠르기">
+      <button class="tempo" data-tempo="0.75">0.75x <s>♩=84</s></button>
+      <button class="tempo" data-tempo="0.85">0.85x <s>♩=95</s></button>
+      <button class="tempo is-on" data-tempo="1">1.0x <s>♩=112</s></button>
+    </div>
+    <button id="setDone" class="set-done">이 설정으로 악보 보기</button>
+    <p class="set-hint">파트·듣기·빠르기를 고르면 바로 악보 화면으로 돌아갑니다.</p>
+  </div>
+</div>
+
+<script src="data.js?v=7"></script>
+<script src="score.js?v=7"></script>
+<script src="glyphs.js?v=7"></script>
+<script src="notation.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

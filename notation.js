@@ -29,8 +29,8 @@
     var bars = cfg.bars;
     var firstBarNo = cfg.firstBar || 1;
     var NB = bars.length;
-    var bps = cfg.bps || (W < 348 ? 2 : (W < 470 ? 3 : 4));
-    var slots = cfg.slots || Math.max(2, Math.min(3, Math.floor(H / 104)));
+    var bps = cfg.bps || (W < 430 ? 2 : (W < 640 ? 3 : 4));
+    var slots = cfg.slots || Math.max(2, Math.min(6, Math.floor(H / 80)));
     var sysH = H / slots;
     var systems = Math.ceil(NB / bps);
 
@@ -41,6 +41,23 @@
     var leftSp = 0.55 + clefW + keyW + 0.45 + timeW + 0.8;   // 첫 단 기준(오선 칸)
     var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 6) / 9.4);
     sp = Math.max(5.0, Math.min(13.2, sp));
+    // 음표가 많은 마디는 음표 머리가 겹치지 않을 만큼 오선 칸을 줄인다
+    var maxEv = 0;
+    for (var q = 0; q < bars.length; q++) {
+      var bar0 = bars[q] || [], cnt = 0;
+      for (var z = 0; z < bar0.length; z++) cnt += 1 + (bar0[z][0] === 0 && bar0[z][4] ? 0.7 : 0);
+      maxEv = Math.max(maxEv, cnt);
+    }
+    if (maxEv > 0) {
+      var needSp = 0.0;
+      // 마디 하나가 쓸 수 있는 폭 (첫 마디 왼쪽 여백을 뺀 값)
+      var barAvail = Math.max(80, (W - marginR - marginL - leftSp * sp) / bps - 2.2 * sp);
+      var perEvent = barAvail / maxEv;
+      needSp = perEvent / 1.62;                 // 음표 머리 폭(1.14칸) + 숨 쉴 틈(0.48칸)
+      if (needSp < sp) {
+        sp = Math.max(4.1, needSp);
+      }
+    }
     var musicL = marginL + leftSp * sp;
     var barW = (W - marginR - musicL) / bps;
     if (barW < 44) { sp = Math.max(4.2, sp * 0.86); musicL = marginL + leftSp * sp; barW = (W - marginR - musicL) / bps; }
@@ -210,7 +227,7 @@
     var out = [];
     var midY = info.midY, top = info.staffTop, bot = info.staffBot;
     var k = sp / 250;
-    var NH_RX = sp * 0.60, NH_RY = sp * 0.48;
+    var NH_RX = sp * 0.55, NH_RY = sp * 0.42;
     // 기둥이 붙는 자리는 음표 머리 옆면(0.92·rx). 머리가 20° 기울어 있어
     // 그 자리의 머리 윗면·아랫면은 중심에서 0.49·ry 만큼 벗어나 있다.
     var STEM_DX = NH_RX * 0.92;
@@ -240,6 +257,33 @@
       map.x.push(px);
       cum += weights[i];
     });
+    // 음표 머리·임시표·쉼표가 서로 닿지 않도록 최소 간격을 보장한다
+    (function spread() {
+      if (evs.length < 2) return;
+      function need(i) {
+        var g = sp * 1.62;                       // 머리 폭(약 1.14칸) + 틈
+        if (evs[i][0] === 0 && evs[i][4]) g += sp * 1.05;      // 임시표 자리
+        if (evs[i - 1][0] === 0 && evs[i - 1][2] === 3) g += sp * 0.42;  // 점음표의 점
+        return g;
+      }
+      var avail = info.usable;
+      var want = 0;
+      for (var i = 1; i < evs.length; i++) want += need(i);
+      var k = want > avail ? avail / want : 1;   // 자리가 모자라면 비례해 줄인다
+      for (var j = 1; j < evs.length; j++) {
+        var lo = evs[j - 1]._x + need(j) * k;
+        if (evs[j]._x < lo) evs[j]._x = lo;
+      }
+      var xEnd = x0 + avail;
+      if (evs[evs.length - 1]._x > xEnd) {
+        evs[evs.length - 1]._x = xEnd;
+        for (var m = evs.length - 2; m >= 0; m--) {
+          var hi = evs[m + 1]._x - need(m + 1) * k;
+          if (evs[m]._x > hi) evs[m]._x = hi;
+        }
+      }
+      for (var n2 = 0; n2 < evs.length; n2++) { map.x[n2] = evs[n2]._x; }
+    })();
     // 마디 끝을 이어 재생선이 끊기지 않게
     map.t.push(4);
     map.x.push(x0 + info.usable + sp * 0.35);
