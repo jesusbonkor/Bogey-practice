@@ -126,10 +126,12 @@
         var bi = b - firstBarNo;
         var bx0 = musicL + (b - firstBar) * barW;
         var bx1 = bx0 + barW;
-        var padL = Math.max(3.5, sp * 1.35);
+        var padL = Math.max(6, sp * 1.45);
         // 마디 첫 음에 임시표가 붙으면 그 자리만큼 더 비운다(마디줄에 걸리지 않게)
         var leadAcc = (bars[bi] || []).some(function (e) { return e[0] === 0 && e[4] && e[1] === 0; });
-        if (leadAcc) padL += sp * 0.6;
+        if (leadAcc) padL += sp * 0.95;
+        // 도돌이표(굵은 줄 + 점)가 있는 마디는 그만큼 더
+        if (geo.repeatStarts.indexOf(b) >= 0) padL += sp * 1.5;
         var usable = Math.max(10, barW - padL - Math.max(2.5, sp * 0.7));
 
         var info = { bar: b, sys: s, x0: bx0, x1: bx1, padL: padL, usable: usable,
@@ -251,7 +253,8 @@
     var cum = 0;
     var map = { t: [], x: [] };
     evs.forEach(function (e, i) {
-      var px = x0 + info.usable * (cum / Math.max(1e-6, tot));
+      // 음가만큼 자리를 나눠 갖되, 그 자리 가운데에 놓아 마디 안이 고르게 찬다
+      var px = x0 + info.usable * ((cum + weights[i] * 0.38) / Math.max(1e-6, tot - weights[i] * 0.24));
       e._x = px;
       map.t.push(e[1] / 4);          // 박 단위
       map.x.push(px);
@@ -264,6 +267,8 @@
         var g = sp * 1.62;                       // 머리 폭(약 1.14칸) + 틈
         if (evs[i][0] === 0 && evs[i][4]) g += sp * 1.05;      // 임시표 자리
         if (evs[i - 1][0] === 0 && evs[i - 1][2] === 3) g += sp * 0.42;  // 점음표의 점
+        // 쉼표는 잉크가 넓어(약 1칸) 음표 머리와 부딪히기 쉽다 → 넉넉히 띄운다
+        if (evs[i][0] === 1 || evs[i - 1][0] === 1) g = Math.max(g, sp * 2.0);
         return g;
       }
       var avail = info.usable;
@@ -299,11 +304,11 @@
       return map.x[map.x.length - 1];
     }
 
-    // ── 쉼표
+    // ── 쉼표 — 배치된 제 x 자리에 그린다(시간 중간값으로 밀면 음표와 겹친다)
     evs.forEach(function (e) {
       if (e[0] !== 1) return;
       var d = e[2];
-      var cx = (d >= 16) ? xOfT(8) : xOfT(e[1] + Math.min(d, 8) / 2);
+      var cx = e._x;
       if (d >= 16) out.push(glyph('restWhole', cx - sp * 0.56, midY - sp, k, 'rest'));
       else if (d >= 8) out.push(glyph('restHalf', cx - sp * 0.56, midY, k, 'rest'));
       else if (d >= 4) out.push(glyph('restQuarter', cx - sp * 0.54, midY, k, 'rest'));

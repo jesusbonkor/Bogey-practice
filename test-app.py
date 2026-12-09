@@ -276,6 +276,65 @@ OVERLAP_JS = """() => {
   return { sp: +sp.toFixed(2), count: out.length, bad: out.slice(0, 8) };
 }"""
 
+REST_JS = """() => {
+  const t = document.querySelector('#staffTrack');
+  const geo = window.__bogey.staff.geo;
+  const sp = geo.sp;
+  const svg = t.querySelector('svg');
+  if (!svg) return { bad: ['no-svg'], count: 1, sp: 0, minGap: 0, minGapSp: 0, rests: 0 };
+  function box(el) { const r = el.getBoundingClientRect(); return {x0: r.left, x1: r.right, y0: r.top, y1: r.bottom}; }
+  const rests = [...svg.querySelectorAll('.rest')].map(el => ({el, b: box(el)}));
+  const others = [...svg.querySelectorAll('.nh, .stem, .acc')].map(el => ({el, b: box(el), k: el.getAttribute('class')}));
+  const hits = [];
+  rests.forEach((r0, i) => {
+    others.forEach(o => {
+      const dx = Math.min(r0.b.x1, o.b.x1) - Math.max(r0.b.x0, o.b.x0);
+      const dy = Math.min(r0.b.y1, o.b.y1) - Math.max(r0.b.y0, o.b.y0);
+      if (dx > 0.4 && dy > 0.4) {
+        hits.push({rest: [Math.round(r0.b.x0), Math.round(r0.b.x1)], other: o.k,
+                   box: [Math.round(o.b.x0), Math.round(o.b.x1)], dx: +dx.toFixed(1), dy: +dy.toFixed(1)});
+      }
+    });
+    rests.forEach((r2, j) => {
+      if (j <= i) return;
+      const dx = Math.min(r0.b.x1, r2.b.x1) - Math.max(r0.b.x0, r2.b.x0);
+      const dy = Math.min(r0.b.y1, r2.b.y1) - Math.max(r0.b.y0, r2.b.y0);
+      if (dx > 0.4 && dy > 0.4) hits.push({rest: 'rest-rest', dx: +dx.toFixed(1), dy: +dy.toFixed(1)});
+    });
+    let best = 1e9;
+    const cx0 = (r0.b.x0 + r0.b.x1) / 2;
+    others.forEach(o => {
+      if (o.k !== 'nh') return;
+      const cx1 = (o.b.x0 + o.b.x1) / 2;
+      const dy = Math.min(r0.b.y1, o.b.y1) - Math.max(r0.b.y0, o.b.y0);
+      if (dy < -2) return;
+      best = Math.min(best, Math.abs(cx1 - cx0));
+    });
+    r0.gap = best;
+  });
+  const gaps = rests.map(r => r.gap).filter(g => g < 1e8);
+  const minGap = gaps.length ? Math.min.apply(null, gaps) : 0;
+  return { sp: +sp.toFixed(2), rests: rests.length, count: hits.length, bad: hits.slice(0, 8),
+           minGap: +minGap.toFixed(1), minGapSp: +(minGap / sp).toFixed(2) };
+}"""
+
+RESTDATA_JS = """() => {
+  const parts = window.__bogey.scoreData.parts;
+  const bad = [];
+  for (const pid in parts) {
+    parts[pid].bars.forEach((bar, bi) => {
+      let prev16 = false;
+      bar.forEach(it => {
+        const rest = it[0] === 1, v = it[2];
+        if (rest && v === 1) bad.push([pid, bi + 1, '16분쉼표', it[1]]);
+        if (rest && v === 1 && prev16) bad.push([pid, bi + 1, '16분쉼표 연속', it[1]]);
+        prev16 = rest && v === 1;
+      });
+    });
+  }
+  return { count: bad.length, bad: bad.slice(0, 8) };
+}"""
+
 STEM_JS = """() => {
   const t = document.querySelector('#staffTrack');
   const sp = window.__bogey.staff.geo.sp, dx = sp * 0.55 * 0.92;
@@ -363,6 +422,24 @@ def score_ui(b):
         if o["count"]:
             allbad.append((pid, o["count"], o["bad"]))
     say("6파트 44마디: 음표·쉼표가 서로 겹치지 않음", not allbad, allbad[:3])
+
+    # ── 쉼표와 음표·임시표·다른 쉼표 사이 간격 (6파트 44마디 전부)
+    print("\n== 쉼표 간격 ==")
+    rd = pg.evaluate(RESTDATA_JS)
+    say("파트보 데이터: 16분쉼표 없음(연속 포함)", rd["count"] == 0, rd["bad"][:3])
+    rest_bad, min_sp, total_rests = [], 99, 0
+    for pid in ["tpt1", "tpt2", "euph1", "euph2", "tbn", "tuba"]:
+        pick_part(pg, pid, 340)
+        r = pg.evaluate(REST_JS)
+        total_rests += r["rests"]
+        min_sp = min(min_sp, r["minGapSp"])
+        print("   rest", pid, "sp", r["sp"], "rests", r["rests"], "hits", r["count"],
+              "minGap", r["minGapSp"], r["bad"][:2])
+        if r["count"]:
+            rest_bad.append((pid, r["count"], r["bad"][:3]))
+    say("6파트 44마디: 쉼표가 음표·임시표·쉼표와 하나도 안 붙음", not rest_bad, rest_bad[:2])
+    say("6파트 44마디: 쉼표와 이웃 음표 중심 간격 ≥ 1.5칸", min_sp >= 1.5, min_sp)
+    say("쉼표가 화면에 그려짐(파트별 10개 이상)", total_rests >= 60, total_rests)
     pick_part(pg, "tpt1", 340)
     # ── 설정 시트: 파트·듣기·빠르기를 고르면 악보만 남는다
     print("\n== 설정 시트 ==")
