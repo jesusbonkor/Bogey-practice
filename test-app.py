@@ -6,6 +6,12 @@
 반영되는지(파트 버스 분석기 RMS)를 확인한다.
 """
 import os, sys, json
+
+# 이 환경에는 크로미움 런타임 라이브러리(nspr·nss 등)가 없다 — workspace/.libs 에 풀어 둔 것을 먼저 찾게 한다
+_LOCAL_LIBS = "/workspace/.libs/root/usr/lib/x86_64-linux-gnu"
+if os.path.isdir(_LOCAL_LIBS):
+    os.environ["LD_LIBRARY_PATH"] = _LOCAL_LIBS + ((":" + os.environ["LD_LIBRARY_PATH"]) if os.environ.get("LD_LIBRARY_PATH") else "")
+
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +43,7 @@ OVERFLOW_JS = """
 CLIP_JS = """
 () => {
   const bad = [];
-  const sels = '.part, .mode, .jump, .tempo, .tg, .tab, .now-bar, .mark-tag, .now-part, .cover-title, .start-btn, .cover-hint, .pg-btn, .pg-text, .mix-name';
+  const sels = '.part, .mode, .jump, .tempo, .tg, .stop-btn, .stop-btn b, .stop-btn small, .tab, .now-bar, .mark-tag, .now-part, .cover-title, .start-btn, .cover-hint, .pg-btn, .pg-text, .mix-name';
   document.querySelectorAll(sels).forEach(el => {
     if (el.closest('[hidden]')) return;
     const cs = getComputedStyle(el);
@@ -258,19 +264,30 @@ def funcs(b):
     say("B(20마디) 점프 재생", st["on"] and 20 <= (st["bar"] or 0) <= 22, st)
     pg.evaluate("() => window.__bogey.stop()")
 
-    # 5) 재생 중 표시(마디·박)
-    pg.click("#playBtn"); pg.wait_for_timeout(1500)
+    # 5) 재생 중 표시(마디·박) — 재생 중에는 버튼이 일시정지(막대 2개)
+    #    (1마디 시작은 예비 박 4박이 먼저 나가므로 그만큼 기다린 뒤 본다)
+    pg.click("#playBtn"); pg.wait_for_timeout(4600)
     live = pg.evaluate("""() => ({
       on: window.__bogey.P.on,
       bar: document.querySelector('#barText').textContent,
       mark: document.querySelector('#markTag').textContent,
       lit: document.querySelectorAll('#beatRow i.on').length,
-      icon: document.querySelector('#playIcon').textContent
+      mode: document.querySelector('#playBtn').dataset.mode,
+      bars: document.querySelectorAll('#playIcon .pb').length,
+      label: document.querySelector('#playBtn').getAttribute('aria-label')
     })""")
-    say("재생 중 마디·박 표시", live["on"] and live["lit"] == 1 and live["icon"] == "■", live)
+    say("재생 중 마디·박 표시", live["on"] and live["lit"] == 1 and live["bar"].endswith("마디"), live)
+    say("재생 중 재생 버튼 = 일시정지(막대 2개 ⏸)",
+        live["mode"] == "playing" and live["bars"] == 2 and live["label"] == "일시정지", live)
     pg.screenshot(path=f"{OUT}/func-playing.png")
-    pg.click("#playBtn"); pg.wait_for_timeout(300)
-    say("멈춤 동작", not pg.evaluate("() => window.__bogey.P.on"))
+    pg.click("#playBtn"); pg.wait_for_timeout(400)
+    say("한 번 누르면 멈추지 않고 일시정지", (not pg.evaluate("() => window.__bogey.P.on")) and
+        pg.evaluate("() => window.__bogey.P.resumeBar") >= 1,
+        pg.evaluate("() => [window.__bogey.P.on, window.__bogey.P.resumeBar]"))
+    pg.click("#stopBtn"); pg.wait_for_timeout(350)
+    say("정지 버튼으로 처음(1마디) 복귀",
+        pg.evaluate("() => document.querySelector('#barText').textContent") == "1 / 44 마디",
+        pg.evaluate("() => document.querySelector('#barText').textContent"))
 
     # 6) 총보 쪽 넘김
     pg.click(".tab[data-tab='score']"); pg.wait_for_timeout(350)
@@ -558,6 +575,291 @@ def score_ui(b):
     ctx.close()
 
 
+PAINT_JS = """
+() => {
+  const cols = [];
+  const reRGB = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/g;
+  const reHex = /#([0-9a-fA-F]{6})\b/g;
+  function hsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d < 0.02) return null;
+    if (mx === r) h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+    const l = (mx + mn) / 2;
+    const s = d / (1 - Math.abs(2 * l - 1));
+    return { h, s, l };
+  }
+  const out = {};
+  ['playBtn', 'stopBtn', 'repeatBtn', 'metroBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) { out[id] = { missing: true }; return; }
+    const cs = getComputedStyle(el);
+    const parts = [cs.backgroundColor, cs.backgroundImage, cs.borderColor, cs.color, cs.boxShadow, cs.outlineColor];
+    let s = parts.join(' | ');
+    const found = [];
+    let m;
+    reRGB.lastIndex = 0;
+    while ((m = reRGB.exec(s))) found.push([+m[1], +m[2], +m[3]]);
+    reHex.lastIndex = 0;
+    while ((m = reHex.exec(s))) { const v = parseInt(m[1], 16); found.push([(v >> 16) & 255, (v >> 8) & 255, v & 255]); }
+    const reds = [];
+    found.forEach(([r, g, b]) => {
+      const c = hsl(r, g, b);
+      if (!c) return;
+      // 빨강 = 색상환 350~20도 · 채도 충분 · 중간 밝기 (금색 38~45도는 제외)
+      if (c.s > 0.42 && c.l > 0.14 && c.l < 0.78 && (c.h < 20 || c.h > 340))
+        reds.push([r, g, b, Math.round(c.h)]);
+    });
+    out[id] = { reds, raw: s.slice(0, 300) };
+  });
+  return out;
+}
+"""
+
+
+def transport(b):
+    """v11: 예비 박 고정(버튼 없음) · 빨강 없음 · 일시정지와 정지 분리."""
+    print("\n== 하단 조작부 (v11) ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, locale="ko-KR")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    # 지난 판이 예비 박을 꺼 둔 설정을 갖고 있어도 늘 켜져야 한다
+    pg.evaluate("() => localStorage.setItem('bogey.v1', JSON.stringify({countIn: false, vols: {tpt1: .85}}))")
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(600)
+
+    # 1) 예비 박 버튼 제거 · 늘 4박
+    say("하단에 예비 박 버튼(#countBtn)이 없음", pg.evaluate("() => !document.querySelector('#countBtn')"))
+    say("하단 버튼은 재생·정지·반복·메트로놈 4개",
+        pg.evaluate("() => document.querySelectorAll('.transport button').length") == 4,
+        pg.evaluate("() => [...document.querySelectorAll('.transport button')].map(b => b.id)"))
+    say("예비 박은 늘 켜짐(저장값 countIn:false 무시)",
+        pg.evaluate("() => window.__bogey.state.countIn") is True,
+        pg.evaluate("() => [window.__bogey.state.countIn, localStorage.getItem('bogey.v1')]"))
+    r = pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = true;
+        g.buildEvents(); g.start(1); const lead = g.P.startT - g.A.ctx.currentTime;
+        const on = g.P.countOn; g.stop(); return {lead: +lead.toFixed(2), on: on}; }""")
+    say("1마디 시작: 4박 예비 박(≈2.14초) 뒤 첫 소리", r["on"] and 2.0 < r["lead"] < 2.6, r)
+
+    # 2) 빨강 없음 — 재생·일시정지·정지·반복·메트로놈 전부
+    def no_red(tag):
+        p = pg.evaluate(PAINT_JS)
+        bad = {k: v.get("reds") for k, v in p.items() if v.get("reds")}
+        miss = [k for k, v in p.items() if v.get("missing")]
+        say(f"{tag}: 하단 버튼에 빨강 없음", not bad and not miss, bad or p)
+        return p
+
+    no_red("대기")
+    pg.click("#playBtn")
+    # 예비 박 4박이 지나 연주가 시작되고 몇 마디 지날 때까지 기다린다
+    for _ in range(45):
+        if (pg.evaluate("() => window.__bogey.curBar()") or 0) >= 4:
+            break
+        pg.wait_for_timeout(200)
+    pp = no_red("재생 중")
+    say("재생 중 버튼은 남색·금색(파랑·금색 계열)",
+        "rgb(77, 107, 208)" in pp["playBtn"]["raw"] and "rgb(255, 230, 166)" in pp["playBtn"]["raw"],
+        pp["playBtn"]["raw"][:120])
+
+    # 3) 일시정지 — 제자리에 서고 소리는 끊긴다
+    paused = pg.evaluate("""() => { const g = window.__bogey;
+        return {bar: g.curBar(), txt: document.querySelector('#barText').textContent}; }""")
+    pg.click("#playBtn"); pg.wait_for_timeout(500)
+    st = pg.evaluate("""() => { const g = window.__bogey;
+        return { on: g.P.on, resume: g.P.resumeBar, bar: document.querySelector('#barText').textContent,
+                 prog: document.querySelector('#progFill').style.width,
+                 mode: document.querySelector('#playBtn').dataset.mode,
+                 bars: document.querySelectorAll('#playIcon .pb').length,
+                 label: document.querySelector('#playBtn').getAttribute('aria-label'),
+                 stopDis: document.querySelector('#stopBtn').disabled,
+                 hl: document.querySelectorAll('#staffTrack .barhl.on').length,
+                 node: g.staff.idx + 1 } }""")
+    say("일시정지: 소리만 멈추고 그 마디에 그대로",
+        (not st["on"]) and st["resume"] >= 2 and st["bar"] == paused["txt"], (paused, st))
+    say("일시정지: 노란 마디 강조·재생선 위치 유지", st["hl"] == 1 and st["node"] == st["resume"], st)
+    say("일시정지: 진행률도 그 자리에 멈춤(0% 아님)",
+        st["prog"].endswith("%") and float(st["prog"][:-1]) > 0.2, st["prog"])
+    say("일시정지: 버튼이 ▶(이어서 재생)로 바뀜",
+        st["mode"] == "paused" and st["bars"] == 0 and st["label"] == "이어서 재생", st)
+    say("일시정지: 정지 버튼은 누를 수 있음", st["stopDis"] is False, st)
+    pg.screenshot(path=f"{OUT}/v11-360-paused.png")
+
+    # 4) ▶ 를 누르면 그 마디부터 (예비 박 없이)
+    pg.click("#playBtn"); pg.wait_for_timeout(400)
+    rs = pg.evaluate("""() => { const g = window.__bogey;
+        return { on: g.P.on, countOn: g.P.countOn, lead: +(g.P.startT - g.A.ctx.currentTime).toFixed(2),
+                 bar: g.curBar(), txt: document.querySelector('#barText').textContent } }""")
+    say("▶ 를 누르면 그 마디부터 이어서(예비 박 없음)",
+        rs["on"] and (not rs["countOn"]) and abs(rs["bar"] - st["resume"]) <= 1 and rs["lead"] < 1.0, rs)
+
+    # 5) 정지 — 소리 끊고 처음으로
+    pg.wait_for_timeout(900)
+    pg.click("#stopBtn"); pg.wait_for_timeout(400)
+    sp = pg.evaluate("""() => { const g = window.__bogey;
+        return { on: g.P.on, resume: g.P.resumeBar, txt: document.querySelector('#barText').textContent,
+                 num: document.querySelector('#barNum').textContent,
+                 prog: document.querySelector('#progFill').style.width,
+                 mode: document.querySelector('#playBtn').dataset.mode,
+                 bars: document.querySelectorAll('#playIcon .pb').length,
+                 stopDis: document.querySelector('#stopBtn').disabled,
+                 hl: g.staff.idx, clicks: g.A.clickNodes.length } }""")
+    say("정지: 처음(1 / 44 마디)로 돌아감·진행률 0%",
+        sp["txt"] == "1 / 44 마디" and sp["num"] == "1" and sp["prog"] in ("0%", "0.00%"), sp)
+    say("정지: 소리 끊김·남은 예약 없음", (not sp["on"]) and sp["clicks"] == 0, sp)
+    say("정지: 이어서 시작할 자리도 1마디", sp["resume"] == 1, sp["resume"])
+    say("정지: 버튼 ▶·정지 버튼은 흐리게",
+        sp["mode"] == "idle" and sp["bars"] == 0 and sp["stopDis"] is True, sp)
+    pg.screenshot(path=f"{OUT}/v11-360-idle.png")
+
+    # 6) 이미 처음에 서 있으면 정지 버튼은 눌리지 않는다
+    say("처음에 서 있을 때 정지 버튼 비활성", pg.evaluate("() => document.querySelector('#stopBtn').disabled") is True)
+    pg.click("#playBtn", force=True); pg.wait_for_timeout(500)
+    say("재생을 시작하면 정지 버튼이 살아남", pg.evaluate("() => document.querySelector('#stopBtn').disabled") is False)
+    pg.screenshot(path=f"{OUT}/v11-360-playing.png")
+
+    # 7) 일시정지하면 남은 회차도 취소(저절로 다시 시작하지 않음)
+    pg.evaluate("""() => { const g = window.__bogey; g.stop(); g.state.repeatCount = 3;
+        g.buildEvents(); g.start(1); }""")
+    pg.wait_for_timeout(700)
+    pg.click("#playBtn"); pg.wait_for_timeout(900)
+    rd = pg.evaluate("""() => { const g = window.__bogey;
+        return { on: g.P.on, rounds: g.P.rounds, label: document.querySelector('#repeatNum').textContent.trim(),
+                 stopBg: getComputedStyle(document.querySelector('#stopBtn')).opacity } }""")
+    say("일시정지하면 남은 회차 취소(저절로 이어지지 않음)", (not rd["on"]) and "3회" in rd["label"], rd)
+    pg.evaluate("() => { const g = window.__bogey; g.stop(); g.state.repeatCount = 1; g.repeatLabel(); }")
+
+    # 8) 좁은 화면(320/390)·125% 글씨에서 네 버튼이 겹치지 않는지
+    for w, h, sc in [(320, 660, 1.0), (320, 660, 1.25), (390, 844, 1.25)]:
+        ctx2 = b.new_context(viewport={"width": w, "height": h}, locale="ko-KR")
+        pg2 = ctx2.new_page()
+        goto(pg2, BASE)
+        if sc != 1.0:
+            pg2.add_style_tag(content="html{font-size:125% !important}")
+        pg2.wait_for_timeout(350)
+        pg2.click("#startBtn"); pg2.wait_for_timeout(600)
+        g = pg2.evaluate("""() => { const vw = window.innerWidth;
+            const els = [...document.querySelectorAll('.transport button')];
+            const rs = els.map(e => { const r = e.getBoundingClientRect(); return {id: e.id, l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom)}; });
+            const ov = [];
+            for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+              const a = rs[i], b = rs[j];
+              if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1) ov.push([a.id, b.id]);
+            }
+            const txt = [...document.querySelectorAll('.transport b, .transport small, .transport span')].filter(e => {
+              const cs = getComputedStyle(e); return cs.display !== 'none' && e.scrollWidth > e.clientWidth + 1;
+            }).map(e => e.textContent.trim());
+            return {vw: vw, sw: document.documentElement.scrollWidth, rs: rs, ov: ov, clipped: txt};
+        }""")
+        tag = f"{w}px{'-125%' if sc != 1.0 else ''}"
+        say(f"{tag} 하단 버튼 겹침·넘침 없음", not g["ov"] and not g["clipped"] and g["sw"] <= g["vw"],
+            {k: g[k] for k in ("ov", "clipped", "sw", "vw")})
+        pg2.query_selector(".transport").screenshot(path=f"{OUT}/v11-{w}{'-big' if sc != 1.0 else ''}-transport.png")
+        ctx2.close()
+
+    say("하단 조작부 콘솔 오류 0건", not errs, errs[:4])
+    ctx.close()
+
+
+MOBILE_JS = """
+() => {
+  const wrap = document.querySelector('#staffWrap');
+  const svg = document.querySelector('#staffTrack svg');
+  const track = document.querySelector('#staffTrack');
+  const wr = wrap.getBoundingClientRect();
+  const sr = svg ? svg.getBoundingClientRect() : null;
+  const tr = track.getBoundingClientRect();
+  const cs = getComputedStyle(wrap);
+  const sc = getComputedStyle(document.querySelector('.sheet'));
+  const tb = document.querySelector('.transport').getBoundingClientRect();
+  return {
+    vw: window.innerWidth, vh: window.innerHeight,
+    rootFont: getComputedStyle(document.documentElement).fontSize,
+    sw: document.documentElement.scrollWidth,
+    wrap: [Math.round(wr.left), Math.round(wr.top), Math.round(wr.width), Math.round(wr.height)],
+    svgW: sr ? Math.round(sr.width) : 0,
+    svgH: sr ? Math.round(sr.height) : 0,
+    trackTop: Math.round(tr.top),
+    notes: document.querySelectorAll('#staffTrack .nh').length,
+    staffLines: document.querySelectorAll('#staffTrack .sl').length,
+    wrapBg: cs.backgroundColor, wrapScheme: cs.colorScheme,
+    sheetBg: sc.backgroundImage.slice(0, 80), sheetScheme: sc.colorScheme,
+    ink: getComputedStyle(track).color,
+    transport: [Math.round(tb.top), Math.round(tb.bottom), Math.round(tb.left), Math.round(tb.right)]
+  };
+}
+"""
+
+
+def mobile(b):
+    """안드로이드 '모바일 사이트' 모드: 루트 글자 확대 + 낮은 화면에서도 판·음표·단추가 멀쩡한지."""
+    print("\n== 모바일 모드 (글자 확대·낮은 화면) ==")
+    cases = [
+        (360, 560, "150%"),
+        (360, 540, "22px"),
+        (360, 640, "22px"),
+        (320, 540, "125%"),
+    ]
+    for w, h, root in cases:
+        tag = f"{w}x{h} root={root}"
+        ctx = b.new_context(viewport={"width": w, "height": h}, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        pg.add_style_tag(content="html{font-size:%s !important}" % root)
+        pg.wait_for_timeout(450)
+        # 표지: 시작 버튼이 화면 안에 들어와 누를 수 있어야 한다
+        cv = pg.evaluate("""() => { const b = document.querySelector('#startBtn').getBoundingClientRect();
+            const c = document.querySelector('.cover');
+            return {top: Math.round(b.top), bottom: Math.round(b.bottom), vh: window.innerHeight,
+                    vw: window.innerWidth, oh: c.scrollHeight, ch: c.clientHeight,
+                    sw: document.documentElement.scrollWidth}; }""")
+        say(f"{tag} 표지: 시작 버튼이 화면 안", cv["bottom"] <= cv["vh"] + 1 and cv["top"] >= 0 and cv["sw"] <= cv["vw"], cv)
+        pg.screenshot(path=f"{OUT}/v11-mobile-{w}x{h}-{root.replace('%','pct')}-cover.png")
+        pg.click("#startBtn")
+        pg.wait_for_timeout(700)
+
+        m = pg.evaluate(MOBILE_JS)
+        check(pg, f"{tag} 연습")
+        say(f"{tag} 가로 넘침 없음", m["sw"] <= m["vw"], (m["sw"], m["vw"]))
+        say(f"{tag} 하단 조작부가 화면 안", m["transport"][1] <= m["vh"] + 1 and m["transport"][0] >= 0, m["transport"])
+        say(f"{tag} 악보판이 찌그러지지 않음(높이 {m['wrap'][3]}px)", m["wrap"][3] >= 84, m["wrap"])
+        say(f"{tag} 오선보가 판 폭에 꼭 맞음", abs(m["svgW"] - m["wrap"][2]) <= 2 and m["svgW"] > 200, (m["svgW"], m["wrap"][2]))
+        say(f"{tag} 음표·오선이 그려짐", m["notes"] > 150 and m["staffLines"] > 0, (m["notes"], m["staffLines"]))
+        say(f"{tag} 악보판이 흰 종이(강제 다크 아님)",
+            m["wrapBg"] == "rgb(255, 253, 247)" and m["wrapScheme"] == "light" and
+            "253, 247, 232" in m["sheetBg"] and m["sheetScheme"] == "light",
+            (m["wrapBg"], m["wrapScheme"], m["sheetBg"][:50], m["sheetScheme"]))
+        say(f"{tag} 음표가 검정 잉크", m["ink"] == "rgb(27, 31, 56)", m["ink"])
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        pg.screenshot(path=f"{OUT}/v11-mobile-{w}x{h}-{root.replace('%','pct')}-practice.png")
+        pg.query_selector("#staffWrap").screenshot(path=f"{OUT}/v11-mobile-{w}x{h}-staff.png")
+        ctx.close()
+
+    # 기본(확대 없음)에서도 루트 글자 크기는 16px 로 고정되어야 한다
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, locale="ko-KR")
+    pg = ctx.new_page()
+    goto(pg, BASE)
+    pg.wait_for_timeout(300)
+    say("루트 글자 크기를 16px로 고정(rem 계산 보호)",
+        pg.evaluate("() => getComputedStyle(document.documentElement).fontSize") == "16px",
+        pg.evaluate("() => [getComputedStyle(document.documentElement).fontSize, getComputedStyle(document.body).webkitTextSizeAdjust]"))
+    say("글자 자동 확대 끔(text-size-adjust 100%)",
+        pg.evaluate("() => { const s = getComputedStyle(document.documentElement); return [s.textSizeAdjust, s.webkitTextSizeAdjust]; }") in
+        ([ "100%", "100%" ], ["100%", "100%"], ["none", "100%"]),
+        pg.evaluate("() => { const s = getComputedStyle(document.documentElement); return [s.textSizeAdjust, s.webkitTextSizeAdjust]; }"))
+    ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -566,6 +868,8 @@ def run():
             "--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
         layout(b)
         funcs(b)
+        transport(b)
+        mobile(b)
         score_ui(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))

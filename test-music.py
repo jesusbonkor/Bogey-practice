@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """음악 진행 검수 — 예비박·도돌이·점프·총보 쪽 따라가기·메트로놈."""
-import sys
+import os, sys
 import time
+
+# 이 환경에는 크로미움 런타임 라이브러리(nspr·nss 등)가 없다 — workspace/.libs 에 풀어 둔 것을 먼저 찾게 한다
+_LOCAL_LIBS = "/workspace/.libs/root/usr/lib/x86_64-linux-gnu"
+if os.path.isdir(_LOCAL_LIBS):
+    os.environ["LD_LIBRARY_PATH"] = _LOCAL_LIBS + ((":" + os.environ["LD_LIBRARY_PATH"]) if os.environ.get("LD_LIBRARY_PATH") else "")
+
 from playwright.sync_api import sync_playwright
 import serve_bogey
 
@@ -37,11 +43,49 @@ def main():
         say("반복 형식 전체 길이 66마디", r["bars"] == 66, r["bars"])
         say("전체 길이 ≈ 141.4초", abs(r["dur"] - 66 * 4 * 60 / 112) < 0.25, round(r["dur"], 2))
 
-        # 예비박: countIn 켜면 첫 소리가 4박 뒤
+        # 예비 박: 1마디 시작이면 늘 4박(버튼 없이 기본)
+        say("예비 박 버튼 없음(늘 켜짐)", pg.evaluate("() => !document.querySelector('#countBtn')") is True)
         r = pg.evaluate("""() => { const g=window.__bogey; g.state.countIn=true; g.buildEvents(); g.start(1);
-            const lead=g.P.startT-g.A.ctx.currentTime; g.stop(true);
-            return +lead.toFixed(2); }""")
-        say("예비박 4박(≈2.14초)+여유", 2.0 < r < 2.6, r)
+            const lead=g.P.startT-g.A.ctx.currentTime; const on=g.P.countOn; g.stop(true);
+            return {lead:+lead.toFixed(2), on:on}; }""")
+        say("예비 박 4박(≈2.14초)+여유", r["on"] and 2.0 < r["lead"] < 2.6, r)
+
+        # ── 일시정지·정지: 제자리에서 멈추기 / 처음으로 돌아가기
+        print("\n== 일시정지·정지 ==")
+        pg.evaluate("""() => { const g=window.__bogey; g.stop(); g.state.countIn = true; g.state.repeatCount = 2;
+            g.state.metro = false; g.state.tempo = 1; g.buildEvents(); g.start(5); }""")
+        pg.wait_for_timeout(1700)
+        before = pg.evaluate("""() => { const g=window.__bogey;
+            return {on:g.P.on, bar:g.curBar(), txt:document.querySelector('#barText').textContent}; }""")
+        say("5마디부터 재생", before["on"] and before["bar"] >= 5, before)
+        pg.click("#playBtn"); pg.wait_for_timeout(450)
+        pz = pg.evaluate("""() => { const g=window.__bogey;
+            return {on:g.P.on, resume:g.P.resumeBar, txt:document.querySelector('#barText').textContent,
+                    prog:document.querySelector('#progFill').style.width,
+                    mode:document.querySelector('#playBtn').dataset.mode, rounds:g.P.rounds} }""")
+        say("⏸ 일시정지: 소리는 끊기고 마디는 그 자리에",
+            (not pz["on"]) and pz["resume"] >= 5 and pz["txt"] == before["txt"], (before, pz))
+        say("⏸ 일시정지: 진행률도 멈춘 자리(0% 아님)", pz["prog"].endswith("%") and float(pz["prog"][:-1]) > 1, pz["prog"])
+        say("⏸ 일시정지: 버튼은 ▶ 이어서 재생", pz["mode"] == "paused", pz["mode"])
+        pg.click("#playBtn"); pg.wait_for_timeout(300)
+        rs = pg.evaluate("""() => { const g=window.__bogey;
+            return {on:g.P.on, countOn:g.P.countOn, bar:g.curBar(), resume:g.P.resumeBar} }""")
+        say("▶ 이어서: 예비 박 없이 멈춘 마디부터",
+            rs["on"] and (not rs["countOn"]) and abs(rs["bar"] - rs["resume"]) <= 1, rs)
+        pg.wait_for_timeout(800)
+        pg.click("#stopBtn"); pg.wait_for_timeout(350)
+        sp = pg.evaluate("""() => { const g=window.__bogey;
+            return {on:g.P.on, resume:g.P.resumeBar, txt:document.querySelector('#barText').textContent,
+                    prog:document.querySelector('#progFill').style.width, rounds:g.P.rounds,
+                    dis:document.querySelector('#stopBtn').disabled, clicks:g.A.clickNodes.length} }""")
+        say("⏹ 정지: 처음으로(1 / 44 마디·0%)·남은 회차 취소",
+            (not sp["on"]) and sp["resume"] == 1 and sp["txt"] == "1 / 44 마디" and
+            sp["prog"] in ("0%", "0.00%") and sp["clicks"] == 0, sp)
+        say("⏹ 정지 뒤에는 정지 버튼이 흐려짐", sp["dis"] is True, sp["dis"])
+        pg.click("#playBtn"); pg.wait_for_timeout(250)
+        rs2 = pg.evaluate("() => ({on: window.__bogey.P.on, countOn: window.__bogey.P.countOn}) ")
+        say("정지 뒤 ▶ 는 예비 박부터 다시", rs2["on"] and rs2["countOn"] is True, rs2)
+        pg.evaluate("() => { const g=window.__bogey; g.stop(); g.state.repeatCount = 1; g.repeatLabel(); }")
 
         # 도돌이: 18마디 다음은 3마디
         r = pg.evaluate("""() => { const g=window.__bogey; g.state.countIn=false; g.buildEvents();

@@ -15,10 +15,21 @@
   --shadow:0 10px 22px rgba(6,10,30,.28);
   --r:16px;
   --fs:16px;
+  color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* 루트 글자 크기를 16px로 고정한다 — 안드로이드 브라우저의 글자 확대·글자 자동 확대가
+   rem 계산을 부풀려 판·단추가 넘치던 문제를 막는다(확대는 사용자가 브라우저에서 직접) */
+html{
+  font-size:16px;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+  height:100%;
+}
 html,body{margin:0;padding:0;height:100%}
 body{
+  height:100vh;
+  height:100dvh;
   font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,"Segoe UI",sans-serif;
   background:
     radial-gradient(120% 70% at 50% -10%, #2a3f8e 0%, rgba(42,63,142,0) 60%),
@@ -32,7 +43,8 @@ body{
 
 /* ───────── 표지 ───────── */
 .cover{
-  position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  position:fixed;inset:0;z-index:30;display:block;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
   padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
   background:
     radial-gradient(90% 55% at 50% 8%, rgba(242,193,78,.20) 0%, rgba(242,193,78,0) 62%),
@@ -46,7 +58,7 @@ body{
   background:radial-gradient(circle,rgba(242,193,78,.26),rgba(242,193,78,0) 68%);
   filter:blur(6px);top:6%;pointer-events:none;
 }
-.cover-inner{position:relative;width:100%;max-width:420px;text-align:center;display:flex;flex-direction:column;align-items:center}
+.cover-inner{position:relative;width:100%;max-width:420px;min-height:100%;margin:0 auto;text-align:center;display:flex;flex-direction:column;align-items:center}
 .mascot{width:min(54vw,206px);margin:0 auto -4px;filter:drop-shadow(0 12px 18px rgba(0,0,0,.35))}
 .mascot svg{width:100%;height:auto;display:block}
 .mascot-body{animation:bob 3.2s ease-in-out infinite;transform-origin:50% 90%}
@@ -84,7 +96,7 @@ body{
 .app{
   position:fixed;inset:0;display:flex;flex-direction:column;
   padding:calc(6px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
-  gap:6px;overflow:hidden;
+  gap:6px;overflow:hidden;min-height:0;
 }
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px}
 .sum-pill{
@@ -116,6 +128,7 @@ body{
   color:var(--ink);border-radius:var(--r);padding:.5em .55em .45em;
   box-shadow:0 6px 0 rgba(0,0,0,.18),0 12px 22px rgba(0,0,0,.22);
   border:1px solid rgba(255,255,255,.7);
+  color-scheme:light;
 }
 .sheet-head{display:flex;align-items:center;gap:.4em;font-size:.74rem}
 .sheet-foot{display:flex;align-items:center;gap:.5em}
@@ -167,8 +180,8 @@ body{
 .now-part{font-weight:800;color:#2a2f52;font-size:1em}
 .now-bar{margin-left:auto;color:#6a6f8c;font-size:.92em;font-variant-numeric:tabular-nums}
 .staff-wrap{
-  flex:1 1 auto;min-height:140px;position:relative;overflow:hidden;
-  border-radius:10px;background:#fffdf7;
+  flex:1 1 auto;min-height:clamp(84px,18vh,140px);position:relative;overflow:hidden;
+  border-radius:10px;background:#fffdf7;color-scheme:light;
   box-shadow:inset 0 0 0 1px rgba(140,118,60,.18), inset 0 2px 8px rgba(120,95,30,.07);
 }
 .staff-track{
@@ -216,20 +229,42 @@ body{
 .jump:active{transform:translateY(1px)}
 
 /* 재생부 */
-.transport{display:flex;align-items:center;gap:8px;padding:0 2px;flex:0 0 auto}
-.play-btn{width:clamp(50px,14vw,60px)}
+.transport{display:flex;align-items:center;gap:7px;padding:0 2px;flex:0 0 auto}
 .play-btn{
   width:clamp(50px,14vw,60px);aspect-ratio:1;border-radius:50%;border:0;cursor:pointer;flex:0 0 auto;
   background:radial-gradient(circle at 50% 32%,#ffdb85,#eeb02c 62%,#c98a10 100%);
   color:#3a2704;font-size:clamp(1.15rem,4.6vw,1.4rem);font-weight:900;line-height:1;
   display:flex;align-items:center;justify-content:center;
   box-shadow:0 6px 0 #8d6208,0 12px 20px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7);
-  transition:transform .1s ease, box-shadow .1s ease;
+  transition:transform .1s ease, box-shadow .1s ease, background .16s ease, color .16s ease;
 }
 .play-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #8d6208,0 6px 12px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.6)}
-.play-btn.is-playing{background:radial-gradient(circle at 50% 32%,#ff9d92,#c0322c 66%,#8e1f1b 100%);color:#fff6ec;box-shadow:0 6px 0 #6f1714,0 12px 20px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.35)}
-.play-btn span{transform:translateY(-1px)}
-.toggles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;flex:1;min-width:0}
+/* 재생 중 = 일시정지(⏸) — 남색·금색. 빨강은 쓰지 않는다(빨강은 녹음 버튼 색). */
+.play-btn.is-playing{
+  background:radial-gradient(circle at 50% 32%,#4d6bd0,#2a3f8e 62%,#1a2a5e 100%);
+  color:#ffe6a6;box-shadow:0 6px 0 #101b42,0 12px 20px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.26);
+}
+.play-btn.is-playing:active{box-shadow:0 2px 0 #101b42,0 6px 12px rgba(0,0,0,.3),inset 0 2px 0 rgba(255,255,255,.2)}
+/* 일시정지된 자리 — 다시 재생(▶)하되 멈춰 있음을 금색 테두리로만 알린다 */
+.play-btn.is-paused{box-shadow:0 6px 0 #8d6208,0 0 0 3px rgba(242,193,78,.55),0 12px 20px rgba(0,0,0,.32),inset 0 2px 0 rgba(255,255,255,.7)}
+.play-btn span{transform:translateY(-1px);letter-spacing:-.08em;display:flex;align-items:center;justify-content:center;gap:clamp(4px,1.4vw,6px)}
+/* 일시정지 그림표(❙❙) — 글자 대신 막대로 그려 어떤 글꼴에서도 같은 모양 */
+.play-btn .pb{display:block;width:clamp(4px,1.5vw,6px);height:clamp(14px,4.6vw,19px);border-radius:2px;background:currentColor;box-shadow:0 1px 0 rgba(255,255,255,.18)}
+/* 정지(처음으로) — 남색 슬레이트 */
+.stop-btn{
+  flex:0 0 auto;width:clamp(44px,12vw,52px);aspect-ratio:1;border-radius:14px;cursor:pointer;
+  border:1.5px solid rgba(255,255,255,.16);
+  background:linear-gradient(180deg,#31406f,#1d2a58 70%,#16204a 100%);color:#e9edff;
+  font:inherit;line-height:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1em;
+  box-shadow:0 4px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.14);
+  transition:transform .1s ease, box-shadow .1s ease, opacity .15s ease, background .16s ease;
+}
+.stop-btn b{font-size:clamp(.8rem,3.2vw,.98rem);font-weight:900;color:#f4e9cd}
+.stop-btn small{font-size:clamp(.5rem,1.9vw,.6rem);font-weight:700;letter-spacing:-.02em;color:#c6cff0}
+.stop-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.1)}
+.stop-btn[disabled]{opacity:.34;cursor:default;box-shadow:0 2px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.08)}
+.stop-btn[disabled] b,.stop-btn[disabled] small{color:#dbe2fb}
+.toggles{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;flex:1;min-width:0}
 .tg{
   border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7def7;
   font:inherit;cursor:pointer;border-radius:10px;padding:.34em .1em;
@@ -274,7 +309,7 @@ body{
   width:26px;height:26px;border-radius:7px;border:1.5px solid rgba(255,255,255,.16);
   background:rgba(255,255,255,.05);color:#cfd7f5;font:inherit;font-size:.66rem;font-weight:800;cursor:pointer;
 }
-.mix-btns button.on{background:linear-gradient(180deg,#ff8f84,#c0322c);border-color:#ffb3aa;color:#fff}
+.mix-btns button.on{background:linear-gradient(180deg,#59627f,#39415c);border-color:#a9b4dd;color:#f4f7ff}
 .mix-btns button.on.solo{background:linear-gradient(180deg,#8fe3c1,#2e8b6b);border-color:#b8f0d8;color:#062b1f}
 .mix-reset{
   margin:.55em 0 .2em;width:100%;border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);
@@ -310,7 +345,30 @@ body{
   .now-card{padding:.5em .6em}
   .tg span{display:none}
   .tg{padding:.55em .1em}
+  .stop-btn small{display:none}
   .cover-hint{display:none}
+}
+
+/* 휴대폰 브라우저의 주소창·하단 막대까지 보이는 낮은 화면(예: 360×540) */
+@media (max-height:640px){
+  .app{padding-top:calc(4px + env(safe-area-inset-top));padding-bottom:calc(4px + env(safe-area-inset-bottom));gap:4px}
+  .sheet{padding:.42em .5em .38em}
+  .sheet-head{font-size:.7rem}
+  .jump-row{margin-top:0;gap:3px}
+  .jump{font-size:.68rem;padding:.3em .1em}
+  .tabs{padding:3px;gap:3px}
+  .tab{font-size:.72rem;padding:.36em .2em}
+  .topbar-t{font-size:.8rem}
+  .sum-pill{font-size:.68rem;padding:.36em .6em}
+  .transport{gap:6px}
+}
+@media (max-height:560px){
+  .mascot{width:min(34vw,140px);margin-bottom:0}
+  .cover-kicker{margin-top:6px;font-size:.72rem}
+  .cover-title{font-size:clamp(1.32rem,6.2vw,1.75rem)}
+  .cover-sub{margin-top:6px;font-size:.78rem}
+  .start-btn{margin-top:14px;padding:.8em 1.3em}
+  .cover-meta{display:none}
 }
 
 /* 넓은 화면(태블릿·데스크톱)에서는 휴대폰 폭으로 가운데 정렬 */

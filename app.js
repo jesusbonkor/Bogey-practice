@@ -32,15 +32,16 @@
       state.mode = ['all', 'mine', 'minus'].indexOf(saved.mode) >= 0 ? saved.mode : 'all';
       state.tempo = [0.75, 0.85, 1].indexOf(saved.tempo) >= 0 ? saved.tempo : 1;
       state.metro = !!saved.metro;
-      state.countIn = saved.countIn !== false;
       state.repeatCount = [0, 1, 2, 3].indexOf(saved.repeatCount) >= 0 ? saved.repeatCount : 1;
     }
   } catch (e) {}
+  /* 예비 박은 1마디부터 시작할 때 늘 4박으로 나간다 — 끄는 버튼 없음 */
+  state.countIn = true;
   function persist() {
     try {
       localStorage.setItem('bogey.v1', JSON.stringify({
         vols: state.vols, mute: state.mute, part: state.part, mode: state.mode,
-        tempo: state.tempo, metro: state.metro, countIn: state.countIn,
+        tempo: state.tempo, metro: state.metro,
         repeatCount: state.repeatCount
       }));
     } catch (e) {}
@@ -353,7 +354,8 @@
     P.endT = t0 + (P.passLen - P.p0) * bd +
              (P.rounds === Infinity ? 0 : (P.rounds - 1) * P.passLen * bd);
     P.stopAt = (P.rounds === Infinity) ? Infinity : P.endT;
-    ui.playState(true);
+    ui.playState('playing');
+    ui.stopState(true);
     ui.repeatLabel();
     if (P.timer) clearInterval(P.timer);
     P.timer = setInterval(tick, 40);
@@ -420,17 +422,16 @@
       }
       break;
     }
-    if (P.stopAt !== Infinity && now > P.stopAt + 0.4) { stop(true); }
+    if (P.stopAt !== Infinity && now > P.stopAt + 0.4) { stopHard(); return; }
   }
 
-  function stop(ended) {
-    if (!ended && P.on && P.lastBar) { P.resumeBar = P.lastBar; RESUME.bar = P.lastBar; }
-    if (ended) { P.resumeBar = 1; RESUME.bar = 1; }
+  /* 소리만 즉시 끊는다 — 화면의 마디 위치는 건드리지 않는다(일시정지·정지 공통) */
+  function halt() {
     P.on = false;
     P.round = 0; P.segIdx = 0; P.metroIdx = 0; P.segFrom = 0; P.roundShown = 0;
     if (P.timer) { clearInterval(P.timer); P.timer = null; }
     killClicks();
-    // 예약된 소리를 끊기 위해 파트 버스를 잠깐 닫는다
+    // 이미 예약된 소리를 끊기 위해 파트 버스를 잠깐 닫는다
     if (A.ctx) {
       var t = A.ctx.currentTime;
       PARTS.forEach(function (pid) {
@@ -442,16 +443,50 @@
       });
       setTimeout(function () { applyMix(); }, 90);
     }
-    ui.playState(false);
-    ui.beats(-1, false);
-    STAFF.prog = 0; staffDraw();
-    ui.barInfo(P.lastBar || 1);
+  }
+
+  /* ⏸ 일시정지: 지금 마디에 그대로 세운다. ▶를 누르면 그 마디부터 이어진다. */
+  function pause() {
+    if (!P.on || !A.ctx) return;
+    var now = A.ctx.currentTime;
+    var pb = passBeatAt(now);
+    var bar = curBar() || (P.bars[0] || 1);
+    var beatProg = pb >= 0 ? (pb % BEATS) : 0;
+    halt();
+    P.resumeBar = bar; RESUME.bar = bar;
+    // 그 마디의 노란 강조·단 위치·재생선을 그대로 두고 진행률도 그 자리에 멈춘다
+    STAFF.prog = beatProg;
+    ui.barInfo(bar);
+    ui.beats(Math.floor(beatProg + 0.0001), false);
+    $('#progFill').style.width =
+      (pb >= 0 ? Math.min(100, (pb / Math.max(1, P.passLen)) * 100) : 0).toFixed(2) + '%';
+    staffDraw();
+    ui.playState(bar > 1 ? 'paused' : 'idle');
+    ui.stopState(bar > 1);
     ui.repeatLabel();
+  }
+
+  /* ⏹ 정지(처음으로): 소리를 끊고 1마디로 되돌린다 */
+  function stopHard() {
+    if (P.on) halt();
+    killClicks();
+    // 파트 버스를 되돌려 지금 설정(파트·듣기·음량)대로 다시 맞춘다
+    if (A.ctx) setTimeout(function () { applyMix(); }, 90);
+    P.resumeBar = 1; RESUME.bar = 1;
+    P.round = 0;
+    STAFF.prog = 0;
+    ui.barInfo(1);
+    $('#progFill').style.width = '0%';
+    ui.beats(-1, false);
+    ui.playState('idle');
+    ui.stopState(false);
+    ui.repeatLabel();
+    staffDraw();
   }
 
   var RESUME = { bar: 1 };
   function toggle() {
-    if (P.on) { stop(); return; }
+    if (P.on) { pause(); return; }
     whenRunning(function () {
       buildEvents();
       start(RESUME.bar || 1);
@@ -572,11 +607,29 @@
 
   /* ══════════ 4. 화면 ══════════ */
   var ui = {
-    playState: function (on) {
+    /* 'idle'(▶) · 'playing'(⏸ 일시정지) · 'paused'(▶ 이어서 재생) */
+    playState: function (mode) {
       var b = $('#playBtn');
-      b.classList.toggle('is-playing', !!on);
-      $('#playIcon').textContent = on ? '■' : '▶';
-      b.setAttribute('aria-label', on ? '멈춤' : '재생');
+      if (!b) return;
+      var playing = mode === 'playing';
+      b.classList.toggle('is-playing', playing);
+      b.classList.toggle('is-paused', mode === 'paused');
+      var ic = $('#playIcon');
+      if (ic) {
+        if (playing) ic.innerHTML = '<i class="pb"></i><i class="pb"></i>';
+        else ic.textContent = '▶';
+      }
+      b.dataset.mode = mode;
+      b.setAttribute('aria-label', playing ? '일시정지' : (mode === 'paused' ? '이어서 재생' : '재생'));
+      b.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      b.title = b.getAttribute('aria-label');
+    },
+    /* ⏹ 정지 버튼: 1마디에서 멈춰 있으면 흐리게(누를 것이 없음) */
+    stopState: function (enabled) {
+      var b = $('#stopBtn');
+      if (!b) return;
+      b.disabled = !enabled;
+      b.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     },
     /* 전체 반복 버튼: 1회·2회·3회·계속, 재생 중에는 지금 몇 번째 회차인지 */
     repeatLabel: function () {
@@ -656,7 +709,6 @@
     toggles: function () {
       ui.repeatLabel();
       setTg('#metroBtn', state.metro);
-      setTg('#countBtn', state.countIn);
     }
   };
   function setTg(sel, on) {
@@ -690,9 +742,10 @@
       b.dataset.label = m.label;
       b.textContent = m.label + ' ' + m.bar;
       b.addEventListener('click', function () {
-        if (P.on) stop(true);
-        RESUME.bar = m.bar;
+        halt();
+        RESUME.bar = m.bar; P.resumeBar = m.bar;
         buildEvents();
+        STAFF.prog = 0;
         whenRunning(function () { start(m.bar); });
         ui.barInfo(m.bar);
       });
@@ -715,7 +768,7 @@
       var wasOn = P.on, at = curBar(), rd = P.round;
       state.tempo = next; ui.tempo(); persist();
       if (wasOn) {
-        stop();
+        halt();
         whenRunning(function () {
           buildEvents();
           var remain = state.repeatCount === 0 ? 0 : Math.max(1, state.repeatCount - rd);
@@ -749,7 +802,7 @@
   $('#metroBtn').addEventListener('click', function () {
     state.metro = !state.metro; ui.toggles(); persist();
     if (P.on) {
-      var at = curBar(), rd = P.round; stop();
+      var at = curBar(), rd = P.round; halt();
       whenRunning(function () {
         buildEvents();
         var remain = state.repeatCount === 0 ? 0 : Math.max(1, state.repeatCount - rd);
@@ -757,14 +810,17 @@
       });
     }
   });
-  $('#countBtn').addEventListener('click', function () {
-    state.countIn = !state.countIn; ui.toggles(); persist();
-  });
 
-  /* 재생 버튼 */
+  /* 재생(▶)/일시정지(⏸) 버튼 */
   $('#playBtn').addEventListener('click', function () {
     beginAudio(); warmAudio();
     toggle();
+  });
+
+  /* 정지(⏹ 처음으로) 버튼 */
+  $('#stopBtn').addEventListener('click', function () {
+    if (!P.on && (RESUME.bar || 1) <= 1) return;
+    stopHard();
   });
 
   /* 파트 음량 탭 */
@@ -914,6 +970,7 @@
 
   /* 첫 화면 상태 */
   ui.part(); ui.mode(); ui.tempo(); ui.toggles(); ui.summary(); ui.barInfo(1);
+  ui.playState('idle'); ui.stopState(false);
   setPage(1, false);
 
   /* 화면 스크롤 잠금 (연습·표지) */
@@ -922,7 +979,7 @@
     if (!sc) e.preventDefault();
   }, { passive: false });
 
-  window.addEventListener('pagehide', function () { if (P.on) stop(true); });
+  window.addEventListener('pagehide', function () { if (P.on) halt(); });
   window.addEventListener('resize', function () { staffResize(); });
   staffBuild();
 
@@ -930,7 +987,8 @@
 /* 테스트용 훅(개발 검수용, 화면에는 영향 없음) */
 window.__bogey = {
   state: state, A: A, P: P,
-  start: start, stop: stop, buildEvents: buildEvents, formBars: formBars,
+  start: start, stop: stopHard, pause: pause, halt: halt, buildEvents: buildEvents, formBars: formBars,
+  toggle: toggle, resumeBar: function () { return RESUME.bar; },
   beatDur: beatDur, targetGain: targetGain, curBar: curBar, markOf: markOf, pageOf: pageOf,
   roundAt: roundAt, passBeatAt: passBeatAt, repeatLabel: ui.repeatLabel,
   voice: voice, applyMix: applyMix, INST: INST,

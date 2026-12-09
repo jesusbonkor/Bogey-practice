@@ -72,7 +72,10 @@
 
     var out = [];
     out.push('<svg class="score-svg" xmlns="http://www.w3.org/2000/svg" width="' + n1(W) + '" height="' + n1(sysH * systems) +
-      '" viewBox="0 0 ' + n1(W) + ' ' + n1(sysH * systems) + '">');
+      '" viewBox="0 0 ' + n1(W) + ' ' + n1(sysH * systems) + '"' +
+      ' shape-rendering="geometricPrecision" text-rendering="geometricPrecision"' +
+      ' font-family="system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif"' +
+      ' style="color-scheme:light">');
 
     for (var s = 0; s < systems; s++) {
       var sysTop = s * sysH;
