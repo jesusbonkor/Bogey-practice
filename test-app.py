@@ -1596,6 +1596,95 @@ def v16(b):
         ctx.close()
 
 
+def v17(b):
+    """v17: 삼성 인터넷 가로(≈385×162)와 500×235에서도 표지 시작 단추가 잘리지 않고,
+    악보 두 단이 통째로 보인다(아래가 잘리지 않는다)."""
+    print("\n== v17 표지·악보 두 단 (삼성 인터넷 가로·500×235) ==")
+    cases = [(500, 235, 1.0, "500x235"),
+             (500, 230, 1.0, "500x230"),
+             (500, 235, 1.35, "500x235-zoom135"),
+             (385, 162, 1.0, "385x162"),
+             (370, 155, 1.0, "370x155"),
+             (360, 150, 1.35, "360x150-zoom135")]
+    for w, h, k, name in cases:
+        tag = f"{w}x{h}" + (f" 글자{k}" if k != 1.0 else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        if k != 1.0:
+            pg.add_style_tag(content="html{font-size:%dpx !important}" % round(16 * k))
+        pg.wait_for_timeout(350)
+
+        # 1) 표지 — 시작 단추가 화면 안에 통째로 (스크롤·잘림 없음)
+        c = pg.evaluate(V17_COVER_JS)
+        say(f"{tag} 표지 시작 단추가 화면 안(bottom {c['start']['b']} ≤ {c['vh']})",
+            c["start"]["b"] <= c["vh"] - 1 and c["start"]["t"] >= 0, c)
+        say(f"{tag} 표지가 스크롤 없이 한눈에(docH {c['docH']} ≤ {c['vh']})",
+            c["docH"] <= c["vh"] + 1 and c["coverScroll"] <= 1, (c["docH"], c["vh"], c["coverScroll"]))
+        say(f"{tag} 표지 시작 단추 잘림 없음", not c["startClip"], c["startClip"])
+        pg.screenshot(path=f"{OUT}/v17-cover-{name}.png")
+
+        # 2) 연습 화면 — 악보 두 단이 위아래로 통째로 보인다
+        pg.click("#startBtn")
+        pg.wait_for_timeout(750)
+        d = pg.evaluate(V17_PRACTICE_JS)
+        say(f"{tag} 악보 두 단이 화면 안에 온전히({d['full']}개 ≥ 2)", d["full"] >= 2, d)
+        say(f"{tag} 둘째 단 아래가 잘리지 않음(bot {d['sys'][1]['b'] if len(d['sys']) > 1 else None} ≤ {d['wrap']['h']})",
+            len(d["sys"]) > 1 and d["sys"][1]["b"] <= d["wrap"]["h"] + 1, d["sys"][:2])
+        say(f"{tag} 오선 칸 {d['sp']}px (가로 화면에서 잘리지 않는 크기 ≥ 3.4)", d["sp"] >= 3.4, d["sp"])
+        say(f"{tag} 연습 화면 넘침 없음", d["docW"] <= d["vw"] and d["docH"] <= d["vh"] + 1,
+            (d["docW"], d["docH"], d["vw"], d["vh"]))
+        pg.screenshot(path=f"{OUT}/v17-practice-{name}.png")
+
+        # 3) 마디를 넘겨도(점프·재생) 두 단이 계속 온전히 보인다
+        pg.click("#sumPill"); pg.wait_for_timeout(220)
+        pg.click(".part[data-part='tbn']"); pg.wait_for_timeout(500)
+        for idx, jump in enumerate(["#jumpRow .jump:nth-child(3)", "#jumpRow .jump:nth-child(4)"]):
+            pg.click(jump); pg.wait_for_timeout(450)
+            e2 = pg.evaluate(V17_PRACTICE_JS)
+            say(f"{tag} 점프 {idx + 3} 뒤에도 두 단 온전({e2['full']}개)", e2["full"] >= 2, e2["sys"][:2])
+        pg.click("#playBtn"); pg.wait_for_timeout(1600)
+        e3 = pg.evaluate(V17_PRACTICE_JS)
+        say(f"{tag} 재생 1.6초 뒤에도 두 단 온전({e3['full']}개)", e3["full"] >= 2, e3["sys"][:2])
+        pg.click("#playBtn"); pg.wait_for_timeout(200)
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
+V17_COVER_JS = """
+() => {
+  const vh = innerHeight, vw = innerWidth;
+  const s = document.querySelector('#startBtn'), r = s.getBoundingClientRect();
+  const cover = document.querySelector('.cover');
+  return {vw, vh, docH: document.documentElement.scrollHeight, docW: document.documentElement.scrollWidth,
+          coverScroll: cover.scrollHeight - cover.clientHeight,
+          start: {t: +r.top.toFixed(1), b: +r.bottom.toFixed(1), l: +r.left.toFixed(1), rr: +r.right.toFixed(1)},
+          startClip: [s.scrollWidth > s.clientWidth + 2 ? 'sw ' + s.scrollWidth + '>' + s.clientWidth : null,
+                      s.scrollHeight > s.clientHeight + 2 ? 'sh ' + s.scrollHeight + '>' + s.clientHeight : null].filter(Boolean)};
+}
+"""
+
+V17_PRACTICE_JS = """
+() => {
+  const w = document.getElementById('staffWrap'), wr = w.getBoundingClientRect();
+  const g = window.__bogey && window.__bogey.staff ? window.__bogey.staff.geo : null;
+  const sys = [...document.querySelectorAll('#staffTrack svg g.sys')].map(s => {
+    const b = s.getBoundingClientRect();
+    return {t: +(b.top - wr.top).toFixed(1), b: +(b.bottom - wr.top).toFixed(1),
+            full: b.top >= wr.top - 1 && b.bottom <= wr.bottom + 1 && b.height > 10};
+  }).filter(v => v.b > -6 && v.t < wr.height + 6).slice(0, 4);
+  return {vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth,
+          docH: document.documentElement.scrollHeight,
+          wrap: {w: +wr.width.toFixed(1), h: +wr.height.toFixed(1)},
+          sp: g ? +g.sp.toFixed(2) : 0, slots: g ? g.slots : 0, sysH: g ? +g.sysH.toFixed(1) : 0,
+          full: sys.filter(v => v.full).length, sys: sys};
+}
+"""
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -1613,6 +1702,7 @@ def run():
         notation_detail(b)
         v13(b)
         v16(b)
+        v17(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

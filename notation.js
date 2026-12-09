@@ -106,6 +106,35 @@
       (cls ? ' class="' + cls + '"' : '') + '><path d="' + d + '"/></g>';
   }
 
+  /* 한 마디가 오선 위·아래로 뻗는 잉크 범위 — 오선 칸 단위, staffTop 기준(위는 음수).
+     기둥·깃발·악센트·셈여림까지 실제로 어디까지 그려지는지를 음높이에서 바로 계산한다.
+     예전에는 "위 3.75칸 · 아래 2.5칸"으로 늘 같게 잡았는데, 낮은 음(-7단)의 악센트나
+     셈여림 글자가 그 여백을 넘어 낮은 가로 화면에서 단 아래가 잘렸다. */
+  function barInk(bar, opt) {
+    var top = -1.85, bot = 4.55;              // 마디 번호 글자(위) ·오선 아래 여유
+    var evs = bar || [];
+    for (var i = 0; i < evs.length; i++) {
+      var e = evs[i];
+      if (e[0] !== 0) continue;
+      var step = e[3], d = e[2], art = e[5] || 0;
+      var p = 2 - step / 2;                   // 오선 위 기준 높이(오선 칸)
+      var down = step >= 0;                   // 가운데줄 이상은 기둥이 아래로 (drawBar와 같은 규칙)
+      var t = p - 0.42, b = p + 0.42;         // 음표 머리
+      if (d < 16) {                           // 온음표는 기둥이 없다
+        if (down) b = Math.max(b, p + 3.5);
+        else t = Math.min(t, p - 3.5 - (d <= 2 ? 1.9 : 0));   // 깃발까지
+      }
+      if (art & 1) { if (down) t = Math.min(t, p - 1.25); else b = Math.max(b, p + 1.25); }
+      if (art & 2) { if (down) t = Math.min(t, p - 1.65); else b = Math.max(b, p + 1.65); }
+      if (t < top) top = t;
+      if (b > bot) bot = b;
+    }
+    if (opt.mark) top = Math.min(top, -3.2);                     // 리허설 마크
+    if (opt.ending) top = Math.min(top, -3.1);                   // 1·2번 괄호
+    if (opt.dyn) bot = Math.max(bot, 4 + 2.6);                   // 셈여림 글자(ff·mf)
+    return { top: top - 0.15, bot: bot + 0.15 };
+  }
+
   /* ─────────── 배치 계산 ─────────── */
   function layout(cfg) {
     var W = cfg.width, H = cfg.height;
@@ -118,15 +147,36 @@
     var sysH = H / slots;
     var systems = Math.ceil(NB / bps);
 
+    /* 이 악보 전체에서 가장 위·아래로 뻗는 잉크 — 단 하나가 차지하는 세로 칸(오선 칸 단위).
+       모든 단을 같은 기준으로 놓아야 넘길 때 오선이 튀지 않는다. */
+    var inkTop = -1.85, inkBot = 4.55;
+    for (var si = 0; si < systems; si++) {
+      var sFirst = si * bps, sLast = Math.min(NB - 1, sFirst + bps - 1);
+      for (var bi2 = sFirst; bi2 <= sLast; bi2++) {
+        var bno = firstBarNo + bi2;
+        var ink1 = barInk(bars[bi2], {
+          mark: (cfg.marks || []).some(function (m) { return m.bar === bno; }),
+          dyn: !!(cfg.dyn && cfg.dyn[String(bno)]),
+          ending: (cfg.endings || []).some(function (en) { return bno >= en.from && bno <= en.to; })
+        });
+        if (ink1.top < inkTop) inkTop = ink1.top;
+        if (ink1.bot > inkBot) inkBot = ink1.bot;
+      }
+    }
+    var inkSpan = inkBot - inkTop;
+    // 두 단이 위아래로 꽉 차되 단 사이에 최소 틈을 남긴다 — 이보다 큰 오선 칸은 쓸 수 없다
+    var fitSp = (sysH - Math.max(2, sysH * 0.045)) / Math.max(1e-6, inkSpan);
+
     var marginL = 2, marginR = 2;
     var clefW = 2.75, timeW = 1.5;
     var fifths = cfg.fifths || 0;
     var keyW = Math.abs(fifths) * 0.6;
     var leftSp = 0.55 + clefW + keyW + 0.45 + timeW + 0.8;   // 첫 단 기준(오선 칸)
-    /* 한 단에 들어가야 하는 세로 칸: 리허설 마크(위 3.75) + 오선(4) + 셈여림 글자(아래 2.5) ≈ 10.3칸.
-       이 값으로 오선 칸을 정해야 마지막 단의 아래 글자까지 화면 안에 들어온다. */
-    var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 4) / 10.3);
-    sp = Math.max(5.0, Math.min(11.5, sp));
+    /* 오선 칸 = 가로가 요구하는 크기와, 두 단이 세로로 꼭 들어가는 크기(fitSp) 중 작은 쪽.
+       보통은 5.0칸 아래로 내리지 않지만, 화면이 아주 낮으면(삼성 인터넷 가로 ≈ 162px)
+       잘리는 것보다 작게라도 두 단을 다 보여 주는 쪽을 택한다. */
+    var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), fitSp);
+    sp = Math.max(Math.min(5.0, fitSp), Math.min(11.5, sp));
     // 음표가 많은 마디는 음표 머리가 겹치지 않을 만큼 오선 칸을 줄인다
     var maxEv = 0;
     for (var q = 0; q < bars.length; q++) {
@@ -175,9 +225,13 @@
       sp = sp / worst * 0.995;
       if (sp <= 3.9) { sp = 3.9; break; }
     }
+    /* 세로가 모자라면 여기서 한 번 더 조인다 — 가로 사정으로 sp를 키웠더라도
+       두 단이 화면 밖으로 나가지는 않게. (sp가 작아질수록 마디 폭은 넓어져 겹침은 더 쉬워진다) */
+    if (sp > fitSp) sp = Math.max(3.4, fitSp);
     musicL = marginL + leftSp * sp;
     barW = (W - marginR - musicL) / bps;
     geo.sp = sp; geo.musicL = musicL; geo.barW = barW;
+    geo.inkTop = inkTop; geo.inkBot = inkBot; geo.fitSp = fitSp;
 
     var out = [];
     out.push('<svg class="score-svg" xmlns="http://www.w3.org/2000/svg" width="' + n1(W) + '" height="' + n1(sysH * systems) +
@@ -186,9 +240,13 @@
       ' font-family="system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif"' +
       ' style="color-scheme:light">');
 
+    /* 단마다 잉크 상자(위 inkTop ~ 아래 inkBot)를 제 칸 안에 세로로 가운데 놓는다.
+       그래야 낮은 음·악센트·셈여림까지 칸 안에 들어오고, 다음 단과 겹치지 않는다. */
+    var staffOff = (-inkTop) * sp + Math.max(0, (sysH - inkSpan * sp) / 2);
+
     for (var s = 0; s < systems; s++) {
       var sysTop = s * sysH;
-      var staffTop = sysTop + Math.max(3.75 * sp, (sysH - 4 * sp) / 2);
+      var staffTop = sysTop + staffOff;
       var midY = staffTop + 2 * sp;
       var staffBot = staffTop + 4 * sp;
       var firstBar = s * bps + firstBarNo;

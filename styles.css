@@ -93,6 +93,8 @@ body{
 .cover-hint{margin:16px 0 0;font-size:.74rem;color:#9faad6;line-height:1.5}
 .cover-meta{margin:8px 0 0;font-size:.66rem;color:#7180b8;letter-spacing:.06em}
 .cover-inner{justify-content:center}
+/* 표지 글묶음 — 세로 화면에서는 지금처럼 가운데로 쌓인다 */
+.cover-copy{display:block;width:100%;text-align:center}
 .cover{-webkit-user-select:none;user-select:none}
 
 /* ───────── 앱 공통 ───────── */
@@ -414,8 +416,8 @@ body{
     grid-template-columns:minmax(0,1fr) clamp(126px,26vw,176px);
     grid-template-rows:auto minmax(0,1fr);
     grid-template-areas:"tabs sum" "sheet rail";
-    gap:4px 5px;
-    padding:calc(3px + env(safe-area-inset-top)) 4px calc(3px + env(safe-area-inset-bottom));
+    gap:3px 5px;
+    padding:calc(2px + env(safe-area-inset-top)) 4px calc(2px + env(safe-area-inset-bottom));
     overflow:hidden;
   }
   #tab-practice{display:contents}
@@ -424,7 +426,7 @@ body{
   /* ── 위 한 줄 왼쪽: 탭 세 개를 가로로 (280px 화면과 같은 격자) ── */
   .tabs{grid-area:tabs;align-self:center;justify-self:stretch;min-width:0;
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:2px;border-radius:9px}
-  .tab{font-size:10.5px;line-height:1;padding:5px 2px;border-radius:6px}
+  .tab{font-size:10.5px;line-height:1;padding:3px 2px;border-radius:6px}
   .tab-em{display:none}
 
   /* ── 위 한 줄 오른쪽: 설정 알약(내 파트만) ── */
@@ -436,16 +438,16 @@ body{
   .now-mode{display:inline;font-size:10.5px;font-weight:700;color:#6a6f8c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   /* ── 왼쪽: 악보 — 폭 70% 이상, 높이는 화면 전부 ── */
-  .sheet{grid-area:sheet;min-height:0;height:100%;padding:3px 5px;gap:2px;border-radius:11px}
+  .sheet{grid-area:sheet;min-height:0;height:100%;padding:2px 4px;gap:1.5px;border-radius:11px}
   #staffWrap{min-height:0}
-  .sheet-head{flex:0 0 auto;height:15px;font-size:10.5px;line-height:15px;gap:5px}
-  .mark-tag{font-size:10.5px;line-height:13px;padding:1px 5px;border-radius:5px;box-shadow:0 1px 0 var(--red-d)}
-  .now-part,.now-bar{font-size:10.5px}
-  .sheet-foot{flex:0 0 auto;height:16px;gap:6px;line-height:1}
-  .sheet-foot .bar-num b{font-size:16px}
-  .sheet-foot .bar-num span{font-size:9px}
-  .sheet-foot .beat-row i{height:9px;border-radius:4px;font-size:8px;box-shadow:inset 0 1px 1px rgba(0,0,0,.12)}
-  .sheet-foot .progress{height:4px}
+  .sheet-head{flex:0 0 auto;height:14px;font-size:10px;line-height:14px;gap:4px}
+  .mark-tag{font-size:10px;line-height:12px;padding:0 4px;border-radius:5px;box-shadow:0 1px 0 var(--red-d)}
+  .now-part,.now-bar,.now-mode{font-size:10px}
+  .sheet-foot{flex:0 0 auto;height:15px;gap:5px;line-height:15px}
+  .sheet-foot .bar-num b{font-size:15px;line-height:15px}
+  .sheet-foot .bar-num span{font-size:8.5px;line-height:15px}
+  .sheet-foot .beat-row i{height:8px;border-radius:4px;font-size:7px;box-shadow:inset 0 1px 1px rgba(0,0,0,.12)}
+  .sheet-foot .progress{height:3px}
 
   /* ── 오른쪽 단: 점프 2×2 위에 재생 2×2 — 한 칸(.ctl-wrap)에 세로로 쌓아 겹칠 수 없다 ── */
   .ctl-wrap{grid-area:rail;align-self:center;justify-self:stretch;
@@ -482,6 +484,23 @@ body{
   .start-btn{margin-top:9px;height:32px;padding:0 18px;font-size:14px;line-height:32px}
   .cover-hint{margin-top:7px;font-size:10px;line-height:1.4}
   .cover-meta{display:none}
+}
+
+/* ───────── 아주 낮은 가로 화면 (삼성 인터넷 가로 ≈ 385×162 CSS px) ─────────
+   이 크기에서는 위아래로 쌓은 표지가 200px가 넘어 시작 단추가 화면 밖으로 나가고,
+   악보도 두 단이 들어갈 높이가 모자란다. 표지는 마스코트(54px)를 왼쪽에 두고
+   제목·빠르기·시작 단추를 오른쪽에 놓는 2단으로 바꿔 전체 110px 안에 넣는다. */
+@media (orientation:landscape) and (max-height:260px){
+  .cover{padding:calc(2px + env(safe-area-inset-top)) 10px calc(4px + env(safe-area-inset-bottom));overflow:hidden}
+  .cover-inner{max-width:640px;min-height:100%;flex-direction:row;justify-content:center;align-items:center;gap:10px;padding:0}
+  .cover-copy{width:auto;flex:0 1 auto;min-width:0;text-align:left}
+  .cover-glow{width:min(44vw,200px);top:-46%}
+  .mascot{width:clamp(54px,30vh,84px);margin:0;flex:0 0 auto}
+  .cover-kicker{margin:0;font-size:clamp(9.5px,4.2vh,11px);letter-spacing:.16em}
+  .cover-title{margin:1px 0 0;font-size:clamp(17px,8.2vh,24px);line-height:1.12}
+  .cover-sub{margin:2px 0 0;font-size:clamp(10px,4.4vh,12px)}
+  .start-btn{margin-top:6px;height:clamp(28px,13vh,34px);padding:0 16px;font-size:clamp(12.5px,5.6vh,14px);line-height:1}
+  .cover-hint,.cover-meta{display:none}
 }
 
 /* ───────── 설정 시트 ───────── */
