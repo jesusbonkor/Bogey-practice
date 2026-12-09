@@ -316,6 +316,8 @@
   function start(fromBar, roundsLeft) {
     var ctx = ensureAudio();
     if (!ctx) return;
+    // 일시정지·정지로 닫아 둔 파트 버스를 지금 설정대로 다시 연다
+    applyMix();
     var bd = beatDur();
     if (fromBar == null) fromBar = 1;
     if (!P.bars.length) P.bars = formBars();
@@ -431,7 +433,8 @@
     P.round = 0; P.segIdx = 0; P.metroIdx = 0; P.segFrom = 0; P.roundShown = 0;
     if (P.timer) { clearInterval(P.timer); P.timer = null; }
     killClicks();
-    // 이미 예약된 소리를 끊기 위해 파트 버스를 잠깐 닫는다
+    // 이미 예약된 소리를 끊기 위해 파트 버스를 닫아 둔다
+    // (다시 재생할 때 start()가 지금 설정대로 버스를 연다)
     if (A.ctx) {
       var t = A.ctx.currentTime;
       PARTS.forEach(function (pid) {
@@ -441,7 +444,6 @@
           g.gain.setTargetAtTime(0.0001, t, 0.012);
         } catch (err) {}
       });
-      setTimeout(function () { applyMix(); }, 90);
     }
   }
 
@@ -470,8 +472,6 @@
   function stopHard() {
     if (P.on) halt();
     killClicks();
-    // 파트 버스를 되돌려 지금 설정(파트·듣기·음량)대로 다시 맞춘다
-    if (A.ctx) setTimeout(function () { applyMix(); }, 90);
     P.resumeBar = 1; RESUME.bar = 1;
     P.round = 0;
     STAFF.prog = 0;
