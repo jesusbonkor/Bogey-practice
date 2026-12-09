@@ -1178,10 +1178,50 @@ def transport_ui(b):
         ctx.close()
 
 
+BTN_JS = """
+() => {
+  const sel = '.transport button, #jumpRow .jump, .tabs .tab, #sumPill';
+  const nodes = [...document.querySelectorAll(sel)].filter(e => {
+    const cs = getComputedStyle(e);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && e.getClientRects().length;
+  });
+  const items = nodes.map(e => {
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return {k: (e.id || e.classList[0] || e.tagName), txt: e.textContent.replace(/\\s+/g, ' ').trim(),
+            l: +r.left.toFixed(1), t: +r.top.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1),
+            w: +r.width.toFixed(1), h: +r.height.toFixed(1), ws: cs.whiteSpace, fs: cs.fontSize,
+            clip: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1};
+  });
+  const over = [];
+  for (let i = 0; i < items.length; i++)
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], c = items[j];
+      if (a.l < c.r - 1 && c.l < a.r - 1 && a.t < c.b - 1 && c.t < a.b - 1)
+        over.push([a.txt + '/' + a.k, c.txt + '/' + c.k]);
+    }
+  const tr = [...document.querySelectorAll('.transport button')];
+  const vw = innerWidth, vh = innerHeight;
+  const outside = items.filter(x => x.r > vw + 1 || x.l < -1 || x.b > vh + 1 || x.t < -1)
+                       .map(x => x.txt + ' ' + x.l + '..' + x.r);
+  const heads = document.querySelector('.sheet-head').getBoundingClientRect();
+  const low = items.filter(x => x.k === 'jump' || tr.some(e => (e.id || '') && x.k === e.id));
+  return {items, over, outside,
+          rows: [...new Set(items.map(x => Math.round(x.t)))].sort((a, b) => a - b),
+          lowRows: [...new Set(low.map(x => Math.round(x.t)))].sort((a, b) => a - b),
+          lowN: low.length,
+          hs: tr.map(e => +e.getBoundingClientRect().height.toFixed(1)),
+          fs: tr.map(e => getComputedStyle(e).fontSize),
+          trTop: +tr[0].getBoundingClientRect().top.toFixed(1),
+          headH: +heads.height.toFixed(1)};
+}
+"""
+
+
 def landscape(b):
-    """휴대폰 가로 모드: 악보가 주인공, 넘침·잘림·세로 글씨 없음."""
-    print("\n== 가로 모드 (v12) ==")
-    for w, h, root in [(740, 360, None), (640, 360, None), (640, 360, "22px"), (800, 360, "22px")]:
+    """휴대폰 가로 모드(v14): 악보가 화면 폭 100%·높이 3/4, 단추는 얇은 한 줄."""
+    print("\n== 가로 모드 (v14) ==")
+    for w, h, root in [(640, 360, None), (740, 360, None), (800, 360, None),
+                       (640, 360, "22px"), (800, 360, "22px")]:
         tag = f"{w}x{h}" + (f" root={root}" if root else "")
         ctx = b.new_context(viewport={"width": w, "height": h}, locale="ko-KR")
         pg = ctx.new_page()
@@ -1197,47 +1237,75 @@ def landscape(b):
             return {top: Math.round(b.top), bottom: Math.round(b.bottom), vh: window.innerHeight,
                     vw: window.innerWidth, sw: document.documentElement.scrollWidth}; }""")
         say(f"{tag} 표지: 시작 버튼이 화면 안", cv["bottom"] <= cv["vh"] + 1 and cv["top"] >= 0 and cv["sw"] <= cv["vw"], cv)
-        pg.screenshot(path=f"{OUT}/v12-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + "-cover.png")
+        pg.screenshot(path=f"{OUT}/v14-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + "-cover.png")
         pg.click("#startBtn")
         pg.wait_for_timeout(800)
         r = pg.evaluate(LAND_JS)
         ov = pg.evaluate(OVERFLOW_JS)
         clip = pg.evaluate(CLIP_JS)
         t = pg.evaluate(TRANS_JS)
-        print("   ", {k: r[k] for k in ("sw", "vw", "staff", "sheet", "transport", "geo")})
-        say(f"{tag} 가로 넘침 없음", r["sw"] <= r["vw"] and not ov["bad"], (r["sw"], r["vw"], ov["bad"]))
-        say(f"{tag} 글자 잘림 없음", not clip, clip)
-        say(f"{tag} 악보판 높이 {r['staff']['h']}px (≥160)", r["staff"]["h"] >= 160, r["staff"])
-        say(f"{tag} 악보가 화면 절반 이상(가로 {r['sheet']['w']}/{r['vw']}, 세로 {r['sheet']['h']}/{r['vh']})",
-            r["sheet"]["w"] >= r["vw"] * 0.5 and r["sheet"]["h"] >= r["vh"] * 0.8, r["sheet"])
-        say(f"{tag} 두 단 배치(악보 + 조작부)", r["disp"] == "grid" and r["transport"]["l"] > r["sheet"]["r"] - 5,
-            (r["disp"], r["sheet"], r["transport"]))
-        outside = [x for x in r["btns"] if x["r"] > r["vw"] + 1 or x["b"] > r["vh"] + 1 or x["l"] < -1 or x["t"] < -1]
-        say(f"{tag} 네 단추가 화면 안", not outside, outside)
-        say(f"{tag} 네 단추 높이 같음", (t["hMax"] - t["hMin"]) <= 2, t["hs"])
-        say(f"{tag} 단추·딱지 글씨 한 줄", not {k: v for k, v in t["labels"].items() if v > 1} and
-            not {k: v for k, v in t["mark"].items() if v != 1}, (t["labels"], t["mark"]))
-        say(f"{tag} 악보·오선이 그려짐", r["geo"]["sp"] >= 7 and pg.evaluate("() => document.querySelectorAll('#staffTrack .nh').length") > 40,
-            r["geo"])
+        bt = pg.evaluate(BTN_JS)
         sy = pg.evaluate(SYS_JS)
+        area = r["sheet"]["w"] * r["sheet"]["h"] / float(r["vw"] * r["vh"])
+        print("   ", {k: r[k] for k in ("sw", "vw", "staff", "sheet", "transport", "geo")},
+              "sheet area %.3f" % area, "rows", bt["rows"], "sys full", sy["full"])
+        say(f"{tag} 가로 넘침 없음", r["sw"] <= r["vw"] and not ov["bad"] and not bt["outside"],
+            (r["sw"], r["vw"], ov["bad"], bt["outside"]))
+        say(f"{tag} 글자 잘림 없음", not clip and not [x for x in bt["items"] if x["clip"]],
+            (clip, [x["txt"] for x in bt["items"] if x["clip"]]))
+        # 1) 악보 창이 화면 넓이의 70% 이상
+        say(f"{tag} 악보판이 화면의 70% 이상 ({area*100:.1f}%, {r['sheet']['w']}x{r['sheet']['h']}/{r['vw']}x{r['vh']})",
+            area >= 0.70, r["sheet"])
+        say(f"{tag} 악보판이 화면 폭을 다 씀({r['sheet']['w']}/{r['vw']})", r["sheet"]["w"] >= r["vw"] - 12, r["sheet"])
+        say(f"{tag} 악보판 높이 {r['staff']['h']}px (≥190)", r["staff"]["h"] >= 190, r["staff"])
+        # 2) 악보 두 단이 잘리지 않고 다 보임
         say(f"{tag} 악보 단 {sy['full']}개가 화면 안에 온전히(≥2)", sy["full"] >= 2, sy)
         say(f"{tag} 단이 g.sys로 묶여 있음", sy["nSys"] >= 2, sy["nSys"])
-        say(f"{tag} 네 단추 높이 40px·글자 13px",
-            (t["hMax"] - t["hMin"]) <= 2 and min(t["hs"]) == 40 and len(set(t["fs"])) == 1 and t["fs"][0] == "13px",
-            (t["hs"], t["fs"]))
-        if w == 740 and not root:
-            pg.screenshot(path=f"{OUT}/v12-landscape-740x360.png")
+        say(f"{tag} 악보·오선이 그려짐", r["geo"]["sp"] >= 7 and pg.evaluate("() => document.querySelectorAll('#staffTrack .nh').length") > 40,
+            r["geo"])
+        # 3) 단추는 한 줄·작게·겹침 없이
+        say(f"{tag} 점프·재생 단추가 모두 한 줄(줄 수 {len(bt['lowRows'])}, {bt['lowN']}개)",
+            len(bt["lowRows"]) == 1 and bt["lowN"] == 8 and
+            max(x["t"] for x in bt["items"] if x["k"] == "jump") == bt["trTop"],
+            (bt["rows"], bt["lowRows"], bt["lowN"], bt["trTop"]))
+        say(f"{tag} 모든 단추 글씨 한 줄(nowrap)", all(x["ws"] == "nowrap" for x in bt["items"]) and
+            not {k: v for k, v in t["labels"].items() if v > 1} and not {k: v for k, v in t["mark"].items() if v != 1},
+            ([x["txt"] for x in bt["items"] if x["ws"] != "nowrap"], t["labels"], t["mark"]))
+        say(f"{tag} 단추끼리 겹침 없음", not bt["over"], bt["over"][:4])
+        say(f"{tag} 재생 단추 높이 같고 얇음({bt['hs']})", (max(bt["hs"]) - min(bt["hs"])) <= 0.5 and max(bt["hs"]) <= 34, bt["hs"])
+        say(f"{tag} 재생 단추 글자 12px로 같음", len(set(bt["fs"])) == 1 and bt["fs"][0] == "12px", bt["fs"])
+        say(f"{tag} 악보 머리줄이 얇음({bt['headH']}px ≤ 22)", bt["headH"] <= 22, bt["headH"])
+        say(f"{tag} 악보판이 흰 종이(강제 다크 아님)",
+            pg.evaluate("() => getComputedStyle(document.querySelector('#staffWrap')).backgroundColor") == "rgb(255, 253, 247)",
+            pg.evaluate("() => getComputedStyle(document.querySelector('#staffWrap')).backgroundColor"))
+        if not root and w in (640, 740):
+            pg.screenshot(path=f"{OUT}/v14-landscape-{w}x360.png")
         else:
-            pg.screenshot(path=f"{OUT}/v12-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + ".png")
+            pg.screenshot(path=f"{OUT}/v14-landscape-{w}x{h}" + ("-" + root.replace('%', 'pct') if root else "") + ".png")
         # 설정 시트도 화면 안에 들어오는지
         pg.click("#sumPill")
         pg.wait_for_timeout(350)
-        sh = pg.evaluate("""() => { const c = document.querySelector('.sheet-card').getBoundingClientRect();
+        shx = pg.evaluate("""() => { const c = document.querySelector('.sheet-card').getBoundingClientRect();
             return {top: Math.round(c.top), bottom: Math.round(c.bottom), vh: window.innerHeight,
                     parts: document.querySelectorAll('#partRow .part').length}; }""")
-        say(f"{tag} 설정 시트가 화면 안", sh["bottom"] <= sh["vh"] + 1 and sh["top"] >= 0 and sh["parts"] == 6, sh)
+        say(f"{tag} 설정 시트가 화면 안", shx["bottom"] <= shx["vh"] + 1 and shx["top"] >= 0 and shx["parts"] == 6, shx)
         pg.click("#setClose")
         pg.wait_for_timeout(250)
+        # 음량·총보 화면도 머리 한 줄 + 판 전체
+        for tab, nm in (("mix", "음량"), ("score", "총보")):
+            pg.click(f'.tab[data-tab="{tab}"]')
+            pg.wait_for_timeout(450)
+            pm = pg.evaluate("""() => { const app = document.querySelector('#app');
+                const p = document.querySelector('.pane:not([hidden])').getBoundingClientRect();
+                return {disp: getComputedStyle(app).display, h: Math.round(p.height),
+                        sw: document.documentElement.scrollWidth, vw: innerWidth,
+                        sh: document.documentElement.scrollHeight, vh: innerHeight}; }""")
+            say(f"{tag} {nm} 화면이 넘치지 않고 판이 큼", pm["disp"] == "grid" and pm["h"] >= r["vh"] - 45 and
+                pm["sw"] <= pm["vw"] and pm["sh"] <= pm["vh"] + 1, pm)
+            if not root and w == 640:
+                pg.screenshot(path=f"{OUT}/v14-landscape-{tab}-{w}x360.png")
+        pg.click('.tab[data-tab="practice"]')
+        pg.wait_for_timeout(300)
         say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
         ctx.close()
 

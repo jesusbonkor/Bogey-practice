@@ -387,37 +387,63 @@ body{
 }
 
 /* ───────── 휴대폰 가로 모드 (높이 560px 이하) ─────────
-   가로로 돌리면 높이가 340~400px뿐이라, 세로로 쌓으면 악보가 100px 남짓으로
-   찌그러지고 단추가 화면 밖으로 밀린다. 악보를 왼쪽에 크게 두고 조작부를
-   오른쪽 단에 세로로 세워, 가로에서도 악보가 주인이 되게 한다. */
+   가로로 돌리면 높이가 340~400px뿐이다. 오른쪽에 단추를 세워 두면 그 단이
+   화면 폭의 40%를 먹고 악보가 60%로 찌그러졌다(v13). 그래서 오른쪽 단을 없애고
+   위(탭·설정)·아래(점프·재생)를 얇은 한 줄씩만 남겨, 악보가 화면 폭 100%와
+   높이의 3/4 이상을 차지하게 한다(v14). 단추는 작고 납작하게 줄인다. */
 @media (orientation:landscape) and (max-height:560px){
   .app{
     max-width:none;margin:0;
     display:grid;
-    grid-template-columns:minmax(0,1fr) clamp(248px,34vw,300px);
-    grid-template-rows:auto auto 1fr auto;
-    grid-template-areas:"sheet top" "sheet tabs" "sheet jump" "sheet transport";
-    gap:3px 8px;
-    padding:calc(3px + env(safe-area-inset-top)) 8px calc(3px + env(safe-area-inset-bottom));
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr) auto;
+    grid-template-areas:"tabs top" "sheet sheet" "jump ctrl";
+    gap:3px 5px;
+    padding:calc(3px + env(safe-area-inset-top)) 4px calc(3px + env(safe-area-inset-bottom));
     overflow:hidden;
   }
-  /* 연습 화면: 악보가 한 칸(왼쪽)을 다 쓰고, 나머지 조작부는 오른쪽 단 */
   #tab-practice{display:contents}
   #tab-practice[hidden]{display:none}
-  .topbar{grid-area:top;align-self:start}
-  .tabs{grid-area:tabs;align-self:start}
-  .sheet{grid-area:sheet;min-height:0}
-  #staffWrap{min-height:0}
-  .jump-row{grid-area:jump;align-self:end;margin-top:0}
+
+  /* ── 위 한 줄 (26px): 탭(왼쪽) + 설정 알약(오른쪽) ── */
+  .tabs{grid-area:tabs;align-self:center;grid-template-columns:repeat(3,auto);gap:2px;padding:2px;border-radius:9px}
+  .tab{font-size:12px;line-height:1;padding:5px 8px;border-radius:7px}
+  .topbar{grid-area:top;align-self:center;justify-content:flex-end;min-width:0;gap:4px;padding:0}
   .topbar-t{display:none}
-  .topbar{justify-content:flex-end}
-  .sum-pill{max-width:100%;font-size:.64rem}
-  .transport{grid-area:transport;align-self:end;--btnH:40px;gap:5px}
-  /* 음량·총보 화면은 세로로 쌓고 스크롤 */
-  .app:has(#tab-practice[hidden]){display:flex;flex-direction:column;overflow-y:auto}
-  .app:has(#tab-practice[hidden]) .pane{flex:1 1 auto;min-height:0}
-  .sheet-head{font-size:.66rem}
-  .sheet-foot .bar-num b{font-size:1.05rem}
+  .sum-pill{max-width:100%;font-size:11.5px;line-height:1.1;padding:5px 9px}
+
+  /* ── 가운데: 악보 — 폭 100%, 남는 높이 전부(360px 화면에서 약 290px) ── */
+  .sheet{grid-area:sheet;min-height:0;padding:3px 5px;gap:2px;border-radius:11px}
+  #staffWrap{min-height:0}
+  .sheet-head{flex:0 0 auto;height:15px;font-size:11px;line-height:15px;gap:5px}
+  .mark-tag{font-size:11px;line-height:13px;padding:1px 5px;border-radius:5px;box-shadow:0 1px 0 var(--red-d)}
+  .now-part,.now-bar{font-size:11px}
+  .sheet-foot{flex:0 0 auto;height:16px;gap:6px;line-height:1}
+  .sheet-foot .bar-num b{font-size:16px}
+  .sheet-foot .bar-num span{font-size:9px}
+  .sheet-foot .beat-row i{height:9px;border-radius:4px;font-size:8px;box-shadow:inset 0 1px 1px rgba(0,0,0,.12)}
+  .sheet-foot .progress{height:4px}
+
+  /* ── 아래 한 줄 (32px): 점프 알약(왼쪽) + 재생 단추(오른쪽) ── */
+  .jump-row{grid-area:jump;align-self:center;justify-self:start;grid-template-columns:repeat(4,auto);gap:3px;margin:0}
+  .jump{font-size:12px;line-height:1;padding:0 9px;min-height:32px;border-radius:8px;
+        display:inline-flex;align-items:center;justify-content:center}
+  .transport{grid-area:ctrl;align-self:center;justify-self:end;width:auto;--btnH:32px;gap:4px;padding:0}
+  .transport button{font-size:12px;border-radius:8px}
+  .play-btn span{font-size:15px}
+  .play-btn .pb{width:4px;height:13px}
+  .stop-btn{padding:0 9px}
+  .toggles{flex:0 0 auto;gap:3px}
+  .tg{flex:0 0 auto;padding:0 8px}
+
+  /* 음량·총보 화면: 머리 한 줄(탭·설정)만 두고 나머지는 판이 다 쓴다 */
+  .app:has(#tab-practice[hidden]){
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr);
+    grid-template-areas:"tabs top" "pane pane";
+  }
+  .app:has(#tab-practice[hidden]) .pane{grid-area:pane;min-height:0}
   .cover-inner{max-width:560px}
   .mascot{width:min(22vh,120px)}
 }
