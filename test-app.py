@@ -690,6 +690,11 @@ def transport(b):
     say("일시정지: 버튼이 ▶(이어서 재생)로 바뀜",
         st["mode"] == "paused" and st["bars"] == 0 and st["label"] == "이어서 재생", st)
     say("일시정지: 정지 버튼은 누를 수 있음", st["stopDis"] is False, st)
+    # 소리가 실제로 멈추는지(마스터 분석기)
+    pg.evaluate("() => { window.__an = window.__bogey.tap(); }")
+    pg.wait_for_timeout(350)
+    silent = pg.evaluate("async () => +(await window.__bogey.peakRMS(window.__an, 260)).toFixed(4)")
+    say("일시정지: 소리가 실제로 끊김", silent < 0.002, silent)
     pg.screenshot(path=f"{OUT}/v11-360-paused.png")
 
     # 4) ▶ 를 누르면 그 마디부터 (예비 박 없이)
@@ -699,6 +704,8 @@ def transport(b):
                  bar: g.curBar(), txt: document.querySelector('#barText').textContent } }""")
     say("▶ 를 누르면 그 마디부터 이어서(예비 박 없음)",
         rs["on"] and (not rs["countOn"]) and abs(rs["bar"] - st["resume"]) <= 1 and rs["lead"] < 1.0, rs)
+    loud = pg.evaluate("async () => +(await window.__bogey.peakRMS(window.__an, 400)).toFixed(4)")
+    say("▶ 를 누르면 다시 소리 남", loud > 0.01, loud)
 
     # 5) 정지 — 소리 끊고 처음으로
     pg.wait_for_timeout(900)
@@ -717,6 +724,8 @@ def transport(b):
     say("정지: 이어서 시작할 자리도 1마디", sp["resume"] == 1, sp["resume"])
     say("정지: 버튼 ▶·정지 버튼은 흐리게",
         sp["mode"] == "idle" and sp["bars"] == 0 and sp["stopDis"] is True, sp)
+    silent2 = pg.evaluate("async () => { await new Promise(r => setTimeout(r, 260)); return +(await window.__bogey.peakRMS(window.__an, 260)).toFixed(4); }")
+    say("정지: 소리가 실제로 끊김", silent2 < 0.002, silent2)
     pg.screenshot(path=f"{OUT}/v11-360-idle.png")
 
     # 6) 이미 처음에 서 있으면 정지 버튼은 눌리지 않는다
