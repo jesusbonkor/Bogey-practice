@@ -104,10 +104,11 @@ def main():
                 for (let i = 0; i < bars.length; i++) {
                     let t = 0, sum = 0;
                     for (const it of bars[i]) {
-                        if (it[1] !== t) out.push([pid, i + 1, 'gap', it[1], t]);
+                        // 셋잇단은 1.333칸이라 반올림 오차가 남는다 → 0.01칸까지 허용
+                        if (Math.abs(it[1] - t) > 0.01) out.push([pid, i + 1, 'gap', it[1], +t.toFixed(3)]);
                         t += it[2]; sum += it[2];
                     }
-                    if (sum !== 16) out.push([pid, i + 1, 'sum', sum]);
+                    if (Math.abs(sum - 16) > 0.01) out.push([pid, i + 1, 'sum', +sum.toFixed(3)]);
                 }
             }
             return out.slice(0, 8);

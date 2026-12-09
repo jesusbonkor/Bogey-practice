@@ -320,7 +320,7 @@
     var notes = [];
     evs.forEach(function (e) {
       if (e[0] !== 0) return;
-      notes.push({ t: e[1], d: e[2], step: e[3], acc: e[4], art: e[5], tie: e[6], x: e._x });
+      notes.push({ t: e[1], d: e[2], step: e[3], acc: e[4], art: e[5], tie: e[6], trip: e[7], x: e._x });
     });
     var merged = [];
     notes.forEach(function (n) {
@@ -328,7 +328,7 @@
       if (n.tie && prev && prev.step === n.step && prev.t + prev.d === n.t) {
         prev.d += n.d; prev.parts.push(n);
       } else {
-        merged.push({ t: n.t, d: n.d, step: n.step, acc: n.acc, art: n.art, x: n.x, parts: [n] });
+        merged.push({ t: n.t, d: n.d, step: n.step, acc: n.acc, art: n.art, trip: n.trip, x: n.x, parts: [n] });
       }
     });
     merged.forEach(function (n) { n.y = yOf(n.step); n.stemDown = n.step >= 0; });   // 가운데줄 이상은 기둥 아래로
@@ -396,11 +396,21 @@
           out.push(glyph(fl, sx, tipY, k, 'flag'));
         }
       }
-      // 스타카토 점 (기둥 반대쪽)
+      // 스타카토 점 (기둥 반대쪽) · 악센트(>)도 같은 쪽에
       if (n.art) {
         var stemDownHere = n.group ? (n.group.dir < 0) : n.stemDown;
-        var ay = stemDownHere ? n.y - sp * 1.05 : n.y + sp * 1.05;
-        out.push('<circle class="stac" cx="' + n1(n.x) + '" cy="' + n1(ay) + '" r="' + n1(sp * 0.16) + '" fill="currentColor"/>');
+        var sgn = stemDownHere ? -1 : 1;
+        if (n.art & 1) {
+          var ay = n.y + sgn * sp * 1.05;
+          out.push('<circle class="stac" cx="' + n1(n.x) + '" cy="' + n1(ay) + '" r="' + n1(sp * 0.16) + '" fill="currentColor"/>');
+        }
+        if (n.art & 2) {
+          var my = n.y + sgn * sp * 1.45;
+          var mw = sp * 0.66, mh = sp * 0.34;
+          out.push('<path class="marc" d="M' + n1(n.x - mw) + ' ' + n1(my - mh / 2) + ' L' + n1(n.x + mw) + ' ' + n1(my) +
+            ' L' + n1(n.x - mw) + ' ' + n1(my + mh / 2) + '" fill="none" stroke="currentColor" stroke-width="' +
+            Math.max(0.9, sp * 0.105).toFixed(2) + '" stroke-linecap="round"/>');
+        }
       }
       // 붙임줄
       if (n.parts.length > 1) {
@@ -459,6 +469,34 @@
           '" width="' + n1(Math.abs(stub - ox) + stemW / 2) + '" height="' + n1(h2) + '" fill="currentColor"/>');
       }
     });
+
+    // ── 셋잇단 괄호 + '3'
+    (function () {
+      var i = 0;
+      while (i < merged.length) {
+        if (!merged[i].trip) { i++; continue; }
+        var j = i;
+        while (j + 1 < merged.length && merged[j + 1].trip &&
+               Math.floor(merged[j + 1].t / 4) === Math.floor(merged[i].t / 4)) j++;
+        var run = merged.slice(i, j + 1);
+        if (run.length >= 2) {
+          var g = run[0].group;
+          var up = g ? (g.dir > 0) : !run[0].stemDown;
+          var xs = run.map(function (m) { return m.x; });
+          var xa = Math.min.apply(null, xs) - sp * 0.42, xb = Math.max.apply(null, xs) + sp * 0.42;
+          var yTop = 1e9, yBot = -1e9;
+          run.forEach(function (m) { yTop = Math.min(yTop, m.y); yBot = Math.max(yBot, m.y); });
+          var by = up ? yTop - sp * 2.35 : yBot + sp * 2.35;
+          var tick = sp * 0.5;
+          out.push('<g class="trip"><path d="M' + n1(xa) + ' ' + n1(by + (up ? tick : -tick)) + ' L' + n1(xa) + ' ' + n1(by) +
+            ' L' + n1(xb) + ' ' + n1(by) + ' L' + n1(xb) + ' ' + n1(by + (up ? tick : -tick)) +
+            '" fill="none" stroke="currentColor" stroke-width="' + Math.max(0.8, sp * 0.09).toFixed(2) + '"/>' +
+            '<text x="' + n1((xa + xb) / 2) + '" y="' + n1(by + (up ? -sp * 0.42 : sp * 1.2)) +
+            '" text-anchor="middle" font-size="' + n1(sp * 1.7) + '" font-style="italic">3</text></g>');
+        }
+        i = j + 1;
+      }
+    })();
 
     return { svg: out.join(''), map: map };
   }

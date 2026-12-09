@@ -319,20 +319,20 @@ REST_JS = """() => {
 }"""
 
 RESTDATA_JS = """() => {
+  // 인쇄본 그대로: 마디마다 16칸(4/4)이 정확히 차야 하고, 16분쉼표도 인쇄된 만큼 있어야 한다
   const parts = window.__bogey.scoreData.parts;
-  const bad = [];
+  const sums = [], rest16 = [];
   for (const pid in parts) {
     parts[pid].bars.forEach((bar, bi) => {
-      let prev16 = false;
+      let t = 0;
       bar.forEach(it => {
-        const rest = it[0] === 1, v = it[2];
-        if (rest && v === 1) bad.push([pid, bi + 1, '16분쉼표', it[1]]);
-        if (rest && v === 1 && prev16) bad.push([pid, bi + 1, '16분쉼표 연속', it[1]]);
-        prev16 = rest && v === 1;
+        t += it[2];
+        if (it[0] === 1 && it[2] === 1) rest16.push([pid, bi + 1]);
       });
+      if (Math.abs(t - 16) > 0.02) sums.push([pid, bi + 1, +t.toFixed(2)]);
     });
   }
-  return { count: bad.length, bad: bad.slice(0, 8) };
+  return { sums: sums.length, bad: sums.slice(0, 8), rest16: rest16.length };
 }"""
 
 STEM_JS = """() => {
@@ -426,7 +426,8 @@ def score_ui(b):
     # ── 쉼표와 음표·임시표·다른 쉼표 사이 간격 (6파트 44마디 전부)
     print("\n== 쉼표 간격 ==")
     rd = pg.evaluate(RESTDATA_JS)
-    say("파트보 데이터: 16분쉼표 없음(연속 포함)", rd["count"] == 0, rd["bad"][:3])
+    say("파트보 데이터: 6파트 44마디 모두 16칸(4/4) 정확", rd["sums"] == 0, rd["bad"][:5])
+    say("파트보 데이터: 16분쉼표 63개(인쇄본과 같은 수)", rd["rest16"] == 63, rd["rest16"])
     rest_bad, min_sp, total_rests = [], 99, 0
     for pid in ["tpt1", "tpt2", "euph1", "euph2", "tbn", "tuba"]:
         pick_part(pg, pid, 340)
