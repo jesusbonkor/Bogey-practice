@@ -7,7 +7,7 @@
 <title>보기 대령 행진곡 · 금관 6중주 파트 연습</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 
@@ -111,7 +111,9 @@
         <span class="now-part" id="nowPart">트럼펫 1</span>
         <span class="now-bar" id="barText">1 / 44 마디</span>
       </div>
-      <div class="staff-wrap"><canvas id="staff" aria-hidden="true"></canvas></div>
+      <div class="staff-wrap" id="staffWrap">
+        <div class="staff-track" id="staffTrack"></div>
+      </div>
       <div class="now-main">
         <div class="bar-num"><b id="barNum">1</b><span>마디</span></div>
         <div class="beat-row" id="beatRow">
@@ -160,7 +162,10 @@
   </section>
 </main>
 
-<script src="data.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="data.js?v=5"></script>
+<script src="score.js?v=5"></script>
+<script src="glyphs.js?v=5"></script>
+<script src="notation.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

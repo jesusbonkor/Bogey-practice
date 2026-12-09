@@ -249,6 +249,61 @@ def funcs(b):
     say("기능 콘솔 오류 0건", not errs, errs[:5])
     ctx.close()
 
+def score_ui(b):
+    """실제 오선 파트보: 음자리표·조표·음표/쉼표·리허설 마크·도돌이 괄호·현재 마디 강조."""
+    print("\n== 파트보(오선) ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, locale="ko-KR")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(600)
+
+    s = pg.evaluate("() => window.__bogey.score()")
+    print("   ", {k: s[k] for k in ("bps", "systems", "sysH", "sp", "clef", "fifths", "svgNotes", "svgRests", "svgStems", "svgBeams")})
+    say("파트보: 트럼펫1 = 높은음자리표·조표 없음", s["clef"] == "G" and s["fifths"] == 0, (s["clef"], s["fifths"]))
+    say("파트보: 2마디씩 22단", s["bps"] == 2 and s["systems"] == 22, (s["bps"], s["systems"]))
+    say("파트보: 단마다 음자리표", s["svgClefs"] == s["systems"], (s["svgClefs"], s["systems"]))
+    say("파트보: 음표·쉼표·기둥·빔 그려짐",
+        s["svgNotes"] > 180 and s["svgRests"] > 10 and s["svgStems"] > 100 and s["svgBeams"] > 20,
+        (s["svgNotes"], s["svgRests"], s["svgStems"], s["svgBeams"]))
+    say("파트보: 리허설 마크 4개(도입·A·B·C)", s["svgMarks"] == 4, s["svgMarks"])
+    say("파트보: 1·2번 괄호 4개", s["svgEndings"] == 4, s["svgEndings"])
+    say("파트보: 도돌이표(굵은 마디줄) 있음", s["svgRepeat"] >= 4, s["svgRepeat"])
+    say("파트보: 첫 마디 강조", s["onIndex"] == 0 and s["bar"] == 1, (s["onIndex"], s["bar"]))
+    say("파트보: 재생선 있음", s["playhead"] is not None and s["playhead"][1] < s["playhead"][2], s["playhead"])
+
+    h = pg.evaluate("() => { const p = document.querySelector('#staffTrack .clef path'); return p.getBBox().height; }")
+    say("높은음자리표 모양", abs(h / 250 - 7.024) < 0.25, h)
+    pg.screenshot(path=f"{OUT}/score-tpt1.png")
+
+    # 트롬본 = 낮은음자리표 + ♭2
+    pg.click(".part[data-part='tbn']")
+    pg.wait_for_timeout(500)
+    s = pg.evaluate("() => window.__bogey.score()")
+    say("트롬본: 낮은음자리표·내림나장조(♭2)", s["clef"] == "F" and s["fifths"] == -2, (s["clef"], s["fifths"]))
+    say("트롬본: 단마다 ♭ 두 개", s["svgKeyAcc"] == 2 * s["systems"], (s["svgKeyAcc"], s["systems"]))
+    h = pg.evaluate("() => { const p = document.querySelector('#staffTrack .clef path'); return p.getBBox().height; }")
+    say("낮은음자리표 모양", abs(h / 250 - 3.588) < 0.25, h)
+    pg.screenshot(path=f"{OUT}/score-tbn.png")
+    pg.click(".part[data-part='tpt1']")
+    pg.wait_for_timeout(400)
+    s = pg.evaluate("() => window.__bogey.score()")
+    say("트럼펫으로 되돌리면 다시 높은음자리표", s["clef"] == "G" and s["svgKeyAcc"] == 0, (s["clef"], s["svgKeyAcc"]))
+
+    # 리허설 점프 → 그 마디가 있는 단으로 따라감
+    pg.click(".jump[data-label='C']")
+    pg.wait_for_timeout(600)
+    s = pg.evaluate("() => window.__bogey.score()")
+    say("C(29마디) 점프 → 29마디 강조·단 이동", s["bar"] in (29, 30) and s["onIndex"] == s["bar"] - 1 and s["sys"] == 14,
+        (s["bar"], s["onIndex"], s["sys"], s["transform"]))
+    pg.screenshot(path=f"{OUT}/score-jump-c.png")
+    say("파트보 콘솔 오류 0건", not errs, errs[:5])
+    ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -257,6 +312,7 @@ def run():
             "--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
         layout(b)
         funcs(b)
+        score_ui(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

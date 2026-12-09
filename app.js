@@ -372,99 +372,105 @@
   }
 
 
-  /* ══════════ 3-2. 오선 미리보기 ══════════ */
-  var RANGE = {};
-  (function () {
-    PARTS.forEach(function (p) {
-      var lo = 999, hi = -999;
-      D.notes[p].forEach(function (bar) {
-        bar.forEach(function (e) { if (e.m < lo) lo = e.m; if (e.m > hi) hi = e.m; });
-      });
-      RANGE[p] = { lo: lo - 2, hi: hi + 2 };
+  /* ══════════ 3-2. 실제 오선 파트보 (자동 넘김) ══════════ */
+  var SCORE = window.BOGEY_SCORE || { parts: {}, marks: [] };
+  var ENDINGS = [{ from: 18, to: 18, n: 1 }, { from: 19, to: 19, n: 2 },
+                 { from: 27, to: 27, n: 1 }, { from: 28, to: 28, n: 2 }];
+  var STAFF = { geo: null, bar: 1, part: 'tpt1', prog: 0, sys: -1, W: 0, H: 0, track: null, ph: null, idx: 0 };
+
+  function staffBuild() {
+    var wrap = $('#staffWrap');
+    if (!wrap || !window.BOGEY_STAFF) return;
+    var W = Math.round(wrap.clientWidth), H = Math.round(wrap.clientHeight);
+    var part = SCORE.parts[state.part];
+    if (!W || !H || !part) return;
+    if (STAFF.geo && STAFF.W === W && STAFF.H === H && STAFF.part === state.part) return;
+    var geo = window.BOGEY_STAFF.layout({
+      width: W, height: H, bars: part.bars, clef: part.clef, fifths: part.fifths,
+      marks: SCORE.marks, dyn: SCORE.dyn,
+      repeatStarts: SCORE.repeatStarts, repeatEnds: SCORE.repeatEnds,
+      endings: ENDINGS
     });
-  })();
+    STAFF.geo = geo; STAFF.W = W; STAFF.H = H; STAFF.part = state.part; STAFF.sys = -1;
+    var track = $('#staffTrack');
+    track.innerHTML = geo.svg;
+    track.style.height = geo.height + 'px';
+    STAFF.track = track;
+    STAFF.ph = track.querySelector('.ph');
+    staffPlace(STAFF.bar);
+  }
 
-  var STAFF = { canvas: null, ctx: null, w: 0, h: 0, dpr: 1, bar: 1, part: 'tpt1', prog: 0 };
+  /* 지금 마디가 있는 단으로 넘기고, 그 마디를 밝힌다 */
+  function staffPlace(bar) {
+    var geo = STAFF.geo;
+    if (!geo) return;
+    var g = geo.bars[bar - 1];
+    if (!g) { g = geo.bars[0]; bar = 1; }
+    if (!g) return;
+    STAFF.bar = bar;
+    STAFF.idx = bar - 1;
+    if (STAFF.sys !== g.sys) {
+      STAFF.sys = g.sys;
+      if (STAFF.track) STAFF.track.style.transform = 'translate3d(0,' + (-g.sys * geo.sysH) + 'px,0)';
+    }
+    var hls = STAFF.track ? STAFF.track.querySelectorAll('.barhl') : [];
+    for (var i = 0; i < hls.length; i++) {
+      var on = (i === STAFF.idx);
+      if (hls[i].classList.contains('on') !== on) hls[i].classList.toggle('on', on);
+    }
+    staffHead(g, STAFF.prog || 0);
+  }
 
-  function staffResize() {
-    var cv = STAFF.canvas; if (!cv) return;
-    var r = cv.getBoundingClientRect();
-    var dpr = Math.min(3, window.devicePixelRatio || 1);
-    if (!r.width || !r.height) return;
-    if (STAFF.w === Math.round(r.width) && STAFF.h === Math.round(r.height) && STAFF.dpr === dpr) return;
-    STAFF.w = Math.round(r.width); STAFF.h = Math.round(r.height); STAFF.dpr = dpr;
-    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    STAFF.ctx = cv.getContext('2d');
-    staffDraw();
+  /* 재생선 위치 (prog = 그 마디 안에서 지난 박) */
+  function staffHead(g, prog) {
+    var ph = STAFF.ph;
+    if (!ph || !g || !g.map) return;
+    var geo = STAFF.geo;
+    var map = g.map, n = map.t.length;
+    var x = map.x[n - 1];
+    if (prog <= map.t[0]) x = map.x[0];
+    else {
+      for (var i = 1; i < n; i++) {
+        if (prog <= map.t[i] + 1e-6) {
+          var t0 = map.t[i - 1], t1 = map.t[i];
+          x = map.x[i - 1] + (map.x[i] - map.x[i - 1]) * ((prog - t0) / Math.max(1e-6, t1 - t0));
+          break;
+        }
+      }
+    }
+    var sp = geo.sp;
+    var y1 = g.staffTop - sp * 0.75, y2 = g.staffBot + sp * 0.75;
+    ph.setAttribute('x1', x.toFixed(1));
+    ph.setAttribute('x2', x.toFixed(1));
+    ph.setAttribute('y1', y1.toFixed(1));
+    ph.setAttribute('y2', y2.toFixed(1));
   }
 
   function staffDraw() {
-    var ctx = STAFF.ctx, w = STAFF.w, h = STAFF.h;
-    if (!ctx || !w) return;
-    ctx.setTransform(STAFF.dpr, 0, 0, STAFF.dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    var padX = 6, padY = 6, labelW = 22;
-    var x0 = padX + labelW, x1 = w - padX;
-    var laneH = (h - padY * 2) / 6;
-    var beatW = (x1 - x0) / BEATS;
-
-    // 선택 파트 배경
-    var selIdx = PARTS.indexOf(STAFF.part);
-    ctx.fillStyle = 'rgba(242,193,78,.16)';
-    ctx.fillRect(padX, padY + laneH * selIdx, w - padX * 2, laneH - 1);
-
-    for (var k = 0; k < 6; k++) {
-      var pid = PARTS[k];
-      var top = padY + laneH * k, bot = top + laneH - 2;
-      var mid = (top + bot) / 2;
-      // 한 줄 오선(가운데선)
-      ctx.strokeStyle = k === selIdx ? 'rgba(150,120,40,.45)' : 'rgba(150,135,100,.25)';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x0, Math.round(mid) + .5); ctx.lineTo(x1, Math.round(mid) + .5); ctx.stroke();
-
-      // 라벨
-      ctx.fillStyle = k === selIdx ? '#6b5312' : 'rgba(120,105,70,.75)';
-      ctx.font = (k === selIdx ? '800 ' : '600 ') + Math.max(7, Math.min(10, laneH * 0.34)) + 'px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(partInfo(pid).short, padX, mid);
-
-      var notes = D.notes[pid][STAFF.bar - 1] || [];
-      var rg = RANGE[pid];
-      var span = Math.max(5, rg.hi - rg.lo);
-      var d = Math.max(2.6, Math.min(5.2, laneH * 0.20));
-      for (var n = 0; n < notes.length; n++) {
-        var e = notes[n];
-        var nx = x0 + beatW * e.t + d * 1.2;
-        var ny = bot - laneH * 0.18 - ((e.m - rg.lo) / span) * (laneH * 0.62);
-        ctx.fillStyle = k === selIdx ? partInfo(pid).color : 'rgba(165,150,115,.75)';
-        ctx.beginPath();
-        ctx.ellipse(nx, ny, d, d * .8, -0.25, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 박 눈금
-    ctx.strokeStyle = 'rgba(120,100,55,.16)';
-    ctx.setLineDash([2, 3]);
-    for (var b = 1; b < BEATS; b++) {
-      var gx = x0 + beatW * b;
-      ctx.beginPath(); ctx.moveTo(gx, padY); ctx.lineTo(gx, h - padY); ctx.stroke();
-    }
-    ctx.setLineDash([]);
-
-    // 재생선
-    var px = x0 + beatW * Math.min(1, (STAFF.prog || 0) / BEATS);
-    ctx.strokeStyle = 'rgba(192,50,44,.82)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(px, padY - 2); ctx.lineTo(px, h - padY + 2); ctx.stroke();
+    if (!STAFF.geo) { staffBuild(); return; }
+    var g = STAFF.geo.bars[STAFF.idx];
+    if (!g) return;
+    if (STAFF.sys !== g.sys) staffPlace(STAFF.bar);
+    else staffHead(g, STAFF.prog || 0);
   }
 
   function staffSet(bar, part) {
-    if (bar) STAFF.bar = bar;
-    if (part) STAFF.part = part;
-    staffDraw();
+    if (part && part !== STAFF.part) { STAFF.part = ''; }
+    if (part && part !== state.part) state.part = part;
+    if (STAFF.part !== state.part) { staffBuild(); return; }
+    if (!STAFF.geo) { staffBuild(); }
+    if (bar) staffPlace(bar);
+    else staffDraw();
+  }
+
+  /* 창 크기·회전 */
+  var staffTimer = null;
+  function staffResize() {
+    if (staffTimer) clearTimeout(staffTimer);
+    staffTimer = setTimeout(function () {
+      STAFF.geo = null; STAFF.W = 0; STAFF.H = 0;
+      staffBuild();
+    }, 60);
   }
 
   /* ══════════ 4. 화면 ══════════ */
@@ -695,8 +701,7 @@
     buildEvents();
     ui.part(); ui.mode(); ui.tempo(); ui.toggles();
     ui.barInfo(1);
-    STAFF.canvas = $('#staff');
-    staffResize();
+    staffBuild();
     setTimeout(function () { cover.style.display = 'none'; staffResize(); }, 460);
   });
 
@@ -742,8 +747,7 @@
 
   window.addEventListener('pagehide', function () { if (P.on) stop(true); });
   window.addEventListener('resize', function () { staffResize(); });
-  STAFF.canvas = $('#staff');
-  staffResize();
+  staffBuild();
 
   /* ══════════ 7. 검수용 훅 (화면 영향 없음) ══════════ */
 /* 테스트용 훅(개발 검수용, 화면에는 영향 없음) */
@@ -752,6 +756,45 @@ window.__bogey = {
   start: start, stop: stop, buildEvents: buildEvents, formBars: formBars,
   beatDur: beatDur, targetGain: targetGain, curBar: curBar, markOf: markOf, pageOf: pageOf,
   voice: voice, applyMix: applyMix, INST: INST,
+  /* 파트보(오선) 검수용 */
+  scoreData: SCORE,
+  staff: STAFF,
+  staffPlace: staffPlace,
+  score: function () {
+    var g = STAFF.geo;
+    var track = STAFF.track;
+    var onIdx = -1, nbars = 0;
+    if (track) {
+      var hls = track.querySelectorAll('.barhl');
+      nbars = hls.length;
+      for (var i = 0; i < hls.length; i++) if (hls[i].classList.contains('on')) { onIdx = i; break; }
+    }
+    return {
+      part: state.part,
+      bar: STAFF.bar,
+      sys: STAFF.sys,
+      idx: STAFF.idx,
+      onIndex: onIdx,
+      barsInTrack: nbars,
+      transform: track ? (track.style.transform || '') : '',
+      sp: g ? g.sp : 0,
+      sysH: g ? g.sysH : 0,
+      bps: g ? g.bps : 0,
+      systems: g ? g.systems : 0,
+      clef: g ? g.clef : null,
+      fifths: g ? g.fifths : 0,
+      playhead: STAFF.ph ? [+STAFF.ph.getAttribute('x1'), +STAFF.ph.getAttribute('y1'), +STAFF.ph.getAttribute('y2')] : null,
+      svgClefs: track ? track.querySelectorAll('.clef').length : 0,
+      svgKeyAcc: track ? track.querySelectorAll('.keyacc').length : 0,
+      svgNotes: track ? track.querySelectorAll('.nh').length : 0,
+      svgRests: track ? track.querySelectorAll('.rest').length : 0,
+      svgStems: track ? track.querySelectorAll('.stem').length : 0,
+      svgBeams: track ? track.querySelectorAll('.beam').length : 0,
+      svgMarks: track ? track.querySelectorAll('.mark').length : 0,
+      svgEndings: track ? track.querySelectorAll('.ending').length : 0,
+      svgRepeat: track ? track.querySelectorAll('.bl').length : 0
+    };
+  },
   tap: function (pid) {
     var ctx = A.ctx; if (!ctx) return null;
     var an = ctx.createAnalyser(); an.fftSize = 1024;

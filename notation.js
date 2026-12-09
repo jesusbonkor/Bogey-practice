@@ -1,0 +1,388 @@
+/* ══════════════════════════════════════════════════════════════
+   보기 대령 행진곡 — 실제 오선 파트보 SVG 렌더러
+   · score.js 의 파트별 음·쉼표 데이터를 5선지에 그린다.
+   · 음자리표·쉼표·임시표는 Bravura(SMuFL) 글리프 path(glyphs.js)로,
+     음표 머리는 또렷하게 보이도록 타원으로 그린다.
+   · 한 단에 2~4마디. 마디 안 음 위치는 음가에 따라 고르게(비례 배치) 잡고,
+     같은 배치 함수를 재생선에 그대로 써서 소리와 화면이 어긋나지 않게 한다.
+   ══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  var G = window.BOGEY_GLYPHS || {};
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function n1(v) { return Math.round(v * 10) / 10; }
+
+  function glyph(name, x, y, k, cls) {
+    var d = G[name];
+    if (!d) return '';
+    return '<g transform="translate(' + n1(x) + ',' + n1(y) + ') scale(' + k.toFixed(4) + ',' + (-k).toFixed(4) + ')"' +
+      (cls ? ' class="' + cls + '"' : '') + '><path d="' + d + '"/></g>';
+  }
+
+  /* ─────────── 배치 계산 ─────────── */
+  function layout(cfg) {
+    var W = cfg.width, H = cfg.height;
+    var bars = cfg.bars;
+    var firstBarNo = cfg.firstBar || 1;
+    var NB = bars.length;
+    var bps = cfg.bps || (W < 348 ? 2 : (W < 470 ? 3 : 4));
+    var slots = cfg.slots || Math.max(2, Math.min(3, Math.floor(H / 104)));
+    var sysH = H / slots;
+    var systems = Math.ceil(NB / bps);
+
+    var marginL = 2, marginR = 2;
+    var clefW = 2.75, timeW = 1.5;
+    var fifths = cfg.fifths || 0;
+    var keyW = Math.abs(fifths) * 0.6;
+    var leftSp = 0.55 + clefW + keyW + 0.45 + timeW + 0.8;   // 첫 단 기준(오선 칸)
+    var sp = Math.min((W - marginR - marginL) / (bps * 13.4 + leftSp), (sysH - 6) / 9.4);
+    sp = Math.max(5.0, Math.min(13.2, sp));
+    var musicL = marginL + leftSp * sp;
+    var barW = (W - marginR - musicL) / bps;
+    if (barW < 44) { sp = Math.max(4.2, sp * 0.86); musicL = marginL + leftSp * sp; barW = (W - marginR - musicL) / bps; }
+
+    var geo = {
+      W: W, H: H, bps: bps, slots: slots, sysH: sysH, systems: systems, sp: sp,
+      musicL: musicL, barW: barW, clef: cfg.clef, fifths: fifths,
+      bars: [], marks: cfg.marks || [], dyn: cfg.dyn || {},
+      repeatStarts: cfg.repeatStarts || [], repeatEnds: cfg.repeatEnds || [],
+      endings: cfg.endings || []
+    };
+
+    var out = [];
+    out.push('<svg class="score-svg" xmlns="http://www.w3.org/2000/svg" width="' + n1(W) + '" height="' + n1(sysH * systems) +
+      '" viewBox="0 0 ' + n1(W) + ' ' + n1(sysH * systems) + '">');
+
+    for (var s = 0; s < systems; s++) {
+      var sysTop = s * sysH;
+      var staffTop = sysTop + Math.max(3.75 * sp, (sysH - 4 * sp) / 2);
+      var midY = staffTop + 2 * sp;
+      var staffBot = staffTop + 4 * sp;
+      var firstBar = s * bps + firstBarNo;
+      var lastBar = Math.min(firstBarNo + NB - 1, firstBar + bps - 1);
+      var isFirst = (s === 0);
+      var lw = Math.max(0.7, sp * 0.085);
+
+      // ── 5선
+      out.push('<g class="sl" stroke="currentColor" stroke-width="' + lw.toFixed(2) + '">');
+      for (var k = 0; k < 5; k++) {
+        out.push('<line x1="' + n1(marginL + 0.5) + '" y1="' + n1(staffTop + k * sp) +
+          '" x2="' + n1(W - marginR) + '" y2="' + n1(staffTop + k * sp) + '"/>');
+      }
+      out.push('</g>');
+
+      // ── 음자리표
+      var x = marginL + 0.45 * sp;
+      if (geo.clef === 'F') out.push(glyph('fClef', x, midY - sp, sp / 250, 'clef'));
+      else out.push(glyph('gClef', x, midY + sp, sp / 250, 'clef'));
+      x += clefW * sp;
+
+      // ── 조표 (♭2: 내림나장조)
+      if (fifths < 0) {
+        var flatSteps = (geo.clef === 'F')
+          ? [-2, 1, -3, 0, -4, -1, -5]      /* 낮은음자리: B2, E3, A2, D3, G2, C3, F2 */
+          : [0, 3, -1, 2, -2, 1, -3];       /* 높은음자리: B4, E5, A4, D5, G4, C5, F4 */
+        var nf = Math.min(7, -fifths);
+        for (var f = 0; f < nf; f++) {
+          out.push(glyph('flat', x + f * sp * 0.62, midY - flatSteps[f] * sp / 2, sp / 250, 'keyacc'));
+        }
+        x += (nf - 1) * sp * 0.62 + sp * 0.95;
+      }
+
+      // ── 박자표 (첫 단)
+      if (isFirst) {
+        x += sp * 1.05;
+        var fs = (sp * 2.25).toFixed(2);
+        out.push('<g class="ts" fill="currentColor" font-family="Georgia,Times,serif" font-weight="700" font-size="' + fs + '">' +
+          '<text x="' + n1(x) + '" y="' + n1(midY - sp * 0.12) + '" text-anchor="middle">4</text>' +
+          '<text x="' + n1(x) + '" y="' + n1(midY + sp * 1.95) + '" text-anchor="middle">4</text></g>');
+      }
+
+      // ── 마디 번호
+      out.push('<text class="bar-no" font-size="' + n1(sp * 1.35) + '" x="' + n1(marginL + 0.4) + '" y="' + n1(staffTop - sp * 0.8) + '">' + firstBar + '</text>');
+
+      for (var b = firstBar; b <= lastBar; b++) {
+        var bi = b - firstBarNo;
+        var bx0 = musicL + (b - firstBar) * barW;
+        var bx1 = bx0 + barW;
+        var padL = Math.max(3.5, sp * 1.35);
+        var usable = Math.max(10, barW - padL - Math.max(2.5, sp * 0.7));
+
+        var info = { bar: b, sys: s, x0: bx0, x1: bx1, padL: padL, usable: usable,
+                     midY: midY, staffTop: staffTop, staffBot: staffBot, map: null };
+
+        out.push('<rect class="barhl" x="' + n1(bx0) + '" y="' + n1(staffTop - sp * 0.5) + '" width="' + n1(barW) +
+          '" height="' + n1(4 * sp + sp) + '" rx="' + n1(sp * 0.35) + '"/>');
+
+        var res = drawBar(bars[bi], info, sp, geo);
+        info.map = res.map;
+        out.push(res.svg);
+
+        out.push(barline(bx1, staffTop, staffBot, sp, {
+          repeatEnd: geo.repeatEnds.indexOf(b) >= 0,
+          final: (b === firstBarNo + NB - 1)
+        }));
+        if (geo.repeatStarts.indexOf(b) >= 0) out.push(repeatStart(bx0, staffTop, staffBot, sp));
+
+        geo.bars.push(info);
+      }
+
+      // ── 1·2번 괄호
+      geo.endings.forEach(function (en) {
+        if (en.from < firstBar || en.from > lastBar) return;
+        var ex0 = musicL + (en.from - firstBar) * barW + Math.max(1, sp * 0.2);
+        var ex1 = musicL + (Math.min(en.to, lastBar) - firstBar + 1) * barW - Math.max(1, sp * 0.15);
+        var ey = staffTop - sp * 1.65;
+        out.push('<g class="ending"><path d="M' + n1(ex0) + ' ' + n1(ey + sp * 0.62) + ' L' + n1(ex0) + ' ' + n1(ey) +
+          ' L' + n1(ex1) + ' ' + n1(ey) + '" fill="none" stroke="currentColor" stroke-width="' + Math.max(0.7, sp * 0.075).toFixed(2) + '"/>' +
+          '<text x="' + n1(ex0 + sp * 0.35) + '" y="' + n1(ey - sp * 0.18) + '" font-size="' + n1(sp * 1.25) + '">' + en.n + '.</text></g>');
+      });
+
+      // ── 리허설 마크
+      geo.marks.forEach(function (m) {
+        if (m.bar < firstBar || m.bar > lastBar) return;
+        var mx = musicL + (m.bar - firstBar) * barW + sp * 0.4;
+        var my = staffTop - sp * 3.2;
+        var wBox = Math.max(sp * 2.4, m.label.length * sp * 0.8 + sp * 1.0);
+        out.push('<g class="mark"><rect x="' + n1(mx) + '" y="' + n1(my) + '" width="' + n1(wBox) + '" height="' + n1(sp * 1.7) +
+          '" rx="' + n1(sp * 0.3) + '"/>' +
+          '<text x="' + n1(mx + wBox / 2) + '" y="' + n1(my + sp * 1.3) + '" text-anchor="middle" font-size="' + n1(sp * 1.15) + '">' +
+          esc(m.label) + '</text></g>');
+      });
+      geo.marks.forEach(function (m) {
+        var dyn = geo.dyn && geo.dyn[String(m.bar)];
+        if (!dyn || m.bar < firstBar || m.bar > lastBar) return;
+        var dx = musicL + (m.bar - firstBar) * barW + sp * 0.55;
+        out.push('<text class="dyn" x="' + n1(dx) + '" y="' + n1(staffBot + sp * 2.15) + '" font-size="' + n1(sp * 1.65) + '">' + esc(dyn) + '</text>');
+      });
+    }
+
+    out.push('<line class="ph" x1="0" y1="0" x2="0" y2="0" stroke="#c0322c" stroke-width="' +
+      Math.max(1.6, sp * 0.18).toFixed(2) + '" stroke-linecap="round"/>');
+    out.push('</svg>');
+
+    geo.svg = out.join('');
+    geo.height = sysH * systems;
+    return geo;
+  }
+
+  function barline(x, top, bot, sp, opt) {
+    var w = Math.max(1.25, sp * 0.155);
+    if (opt.repeatEnd) {
+      return '<g class="bl"><line x1="' + n1(x - sp * 1.1) + '" y1="' + n1(top) + '" x2="' + n1(x - sp * 1.1) + '" y2="' + n1(bot) +
+        '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/>' +
+        '<rect x="' + n1(x - sp * 0.6) + '" y="' + n1(top) + '" width="' + n1(sp * 0.42) + '" height="' + n1(bot - top) + '" fill="currentColor"/>' +
+        '<circle cx="' + n1(x - sp * 1.7) + '" cy="' + n1(top + sp * 1.5) + '" r="' + n1(sp * 0.15) + '" fill="currentColor"/>' +
+        '<circle cx="' + n1(x - sp * 1.7) + '" cy="' + n1(top + sp * 2.5) + '" r="' + n1(sp * 0.15) + '" fill="currentColor"/></g>';
+    }
+    if (opt.final) {
+      return '<g class="bl"><line x1="' + n1(x - sp * 0.68) + '" y1="' + n1(top) + '" x2="' + n1(x - sp * 0.68) + '" y2="' + n1(bot) +
+        '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/>' +
+        '<rect x="' + n1(x - sp * 0.26) + '" y="' + n1(top) + '" width="' + n1(sp * 0.44) + '" height="' + n1(bot - top) + '" fill="currentColor"/></g>';
+    }
+    return '<line x1="' + n1(x) + '" y1="' + n1(top) + '" x2="' + n1(x) + '" y2="' + n1(bot) +
+      '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '"/>';
+  }
+
+  function repeatStart(x, top, bot, sp) {
+    return '<g class="bl"><rect x="' + n1(x + sp * 0.12) + '" y="' + n1(top) + '" width="' + n1(sp * 0.42) + '" height="' + n1(bot - top) +
+      '" fill="currentColor"/>' +
+      '<line x1="' + n1(x + sp * 0.72) + '" y1="' + n1(top) + '" x2="' + n1(x + sp * 0.72) + '" y2="' + n1(bot) +
+      '" stroke="currentColor" stroke-width="' + Math.max(0.8, sp * 0.1).toFixed(2) + '"/>' +
+      '<circle cx="' + n1(x + sp * 1.22) + '" cy="' + n1(top + sp * 1.5) + '" r="' + n1(sp * 0.15) + '" fill="currentColor"/>' +
+      '<circle cx="' + n1(x + sp * 1.22) + '" cy="' + n1(top + sp * 2.5) + '" r="' + n1(sp * 0.15) + '" fill="currentColor"/></g>';
+  }
+
+  function ledger(x, y, sp) {
+    return '<line x1="' + n1(x - sp * 0.85) + '" y1="' + n1(y) + '" x2="' + n1(x + sp * 0.85) + '" y2="' + n1(y) +
+      '" stroke="currentColor" stroke-width="' + Math.max(0.8, sp * 0.095).toFixed(2) + '"/>';
+  }
+
+  /* 한 마디: 쉼표·음표·빔·붙임줄 + 재생선용 위치표(map) */
+  function drawBar(bar, info, sp, geo) {
+    var out = [];
+    var midY = info.midY, top = info.staffTop, bot = info.staffBot;
+    var k = sp / 250;
+    var NH_RX = sp * 0.62, NH_RY = sp * 0.44;
+    var stemW = Math.max(1.0, sp * 0.12);
+
+    function yOf(step) { return midY - step * sp / 2; }
+
+    // ── 위치 배치: 음가가 클수록 넓게
+    var evs = bar.slice().sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+    var weights = evs.map(function (e) {
+      return 1 + 2.0 * Math.pow(e[2] / 4, 0.62) + (e[0] === 0 && e[4] ? 1.7 : 0);   // 임시표 자리
+    });
+    var tot = 0;
+    weights.forEach(function (w) { tot += w; });
+    var x0 = info.x0 + info.padL;
+    var cum = 0;
+    var map = { t: [], x: [] };
+    evs.forEach(function (e, i) {
+      var px = x0 + info.usable * (cum / Math.max(1e-6, tot));
+      e._x = px;
+      map.t.push(e[1] / 4);          // 박 단위
+      map.x.push(px);
+      cum += weights[i];
+    });
+    // 마디 끝을 이어 재생선이 끊기지 않게
+    map.t.push(4);
+    map.x.push(x0 + info.usable + sp * 0.35);
+
+    function xOfT(t16) {                // 박(16분 단위) → x
+      var bt = t16 / 4;
+      for (var i = 1; i < map.t.length; i++) {
+        if (bt <= map.t[i] + 1e-6) {
+          var t0 = map.t[i - 1], t1 = map.t[i], xa = map.x[i - 1], xb = map.x[i];
+          return xa + (xb - xa) * ((bt - t0) / Math.max(1e-6, t1 - t0));
+        }
+      }
+      return map.x[map.x.length - 1];
+    }
+
+    // ── 쉼표
+    evs.forEach(function (e) {
+      if (e[0] !== 1) return;
+      var d = e[2];
+      var cx = (d >= 16) ? xOfT(8) : xOfT(e[1] + Math.min(d, 8) / 2);
+      if (d >= 16) out.push(glyph('restWhole', cx - sp * 0.56, midY - sp, k, 'rest'));
+      else if (d >= 8) out.push(glyph('restHalf', cx - sp * 0.56, midY, k, 'rest'));
+      else if (d >= 4) out.push(glyph('restQuarter', cx - sp * 0.54, midY, k, 'rest'));
+      else if (d >= 2) out.push(glyph('rest8th', cx - sp * 0.5, midY, k, 'rest'));
+      else out.push(glyph('rest16th', cx - sp * 0.6, midY, k, 'rest'));
+    });
+
+    // ── 음표 (붙임줄 조각 합치기)
+    var notes = [];
+    evs.forEach(function (e) {
+      if (e[0] !== 0) return;
+      notes.push({ t: e[1], d: e[2], step: e[3], acc: e[4], art: e[5], tie: e[6], x: e._x });
+    });
+    var merged = [];
+    notes.forEach(function (n) {
+      var prev = merged[merged.length - 1];
+      if (n.tie && prev && prev.step === n.step && prev.t + prev.d === n.t) {
+        prev.d += n.d; prev.parts.push(n);
+      } else {
+        merged.push({ t: n.t, d: n.d, step: n.step, acc: n.acc, art: n.art, x: n.x, parts: [n] });
+      }
+    });
+    merged.forEach(function (n) { n.y = yOf(n.step); n.stemDown = n.step > 0; });
+
+    // ── 빔 묶음 (한 박 안의 16분~점8분)
+    var groups = [], cur = null;
+    merged.forEach(function (n) {
+      var beamable = n.d >= 1 && n.d <= 3;
+      if (!beamable) { cur = null; return; }
+      var beat = Math.floor(n.t / 4);
+      if (cur && cur.beat === beat) cur.items.push(n);
+      else { cur = { beat: beat, items: [n] }; groups.push(cur); }
+    });
+    groups.forEach(function (g) {
+      if (g.items.length > 1) {
+        var up = 0;
+        g.items.forEach(function (n) { up += n.step; });
+        g.dir = up / g.items.length >= 0 ? -1 : 1;   // -1: 기둥 아래로
+        g.items.forEach(function (n) { n.group = g; });
+      }
+    });
+
+    var beamTh = Math.max(2.4, sp * 0.42);
+
+    // ── 음표 머리·덧줄·임시표·점·기둥
+    merged.forEach(function (n) {
+      var open = n.d >= 8;
+      var whole = n.d >= 16;
+      // 음표 머리
+      out.push('<ellipse class="nh" cx="' + n1(n.x) + '" cy="' + n1(n.y) + '" rx="' + n1(NH_RX) + '" ry="' + n1(NH_RY) +
+        '" transform="rotate(-20 ' + n1(n.x) + ' ' + n1(n.y) + ')"' +
+        (open ? ' fill="none" stroke="currentColor" stroke-width="' + Math.max(1.1, sp * 0.15).toFixed(2) + '"' : ' fill="currentColor"') + '/>');
+      // 덧줄
+      var led = '';
+      if (n.step > 4) for (var s2 = 6; s2 <= n.step; s2 += 2) led += ledger(n.x, yOf(s2), sp);
+      else if (n.step < -4) for (var s3 = -6; s3 >= n.step; s3 -= 2) led += ledger(n.x, yOf(s3), sp);
+      if (led) out.push('<g class="ledger">' + led + '</g>');
+      // 임시표
+      if (n.acc) {
+        var an = n.acc === 1 ? 'sharp' : (n.acc === 2 ? 'flat' : 'natural');
+        var gw = an === 'sharp' ? sp * 0.92 : (an === 'flat' ? sp * 0.82 : sp * 0.62);
+        out.push(glyph(an, n.x - NH_RX - sp * 0.30 - gw, n.y, k * 0.94, 'acc'));
+      }
+      // 점 (겹점 포함)
+      if (n.d === 3 || n.d === 6 || n.d === 12) {
+        var dotY = (n.step % 2 === 0) ? n.y - sp / 2 : n.y;
+        out.push(glyph('augDot', n.x + NH_RX + sp * 0.22, dotY, k, 'dot'));
+      } else if (n.d === 7) {          // 겹점 4분
+        var dy = (n.step % 2 === 0) ? n.y - sp / 2 : n.y;
+        out.push(glyph('augDot', n.x + NH_RX + sp * 0.22, dy, k, 'dot'));
+        out.push(glyph('augDot', n.x + NH_RX + sp * 0.72, dy, k, 'dot'));
+      }
+      // 기둥
+      if (!whole && !n.group) {
+        var down = n.stemDown;
+        var sx = down ? n.x + NH_RX * 0.92 : n.x - NH_RX * 0.92;
+        var tipY = down ? n.y + sp * 3.5 : n.y - sp * 3.5;
+        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(n.y) + '" x2="' + n1(sx) + '" y2="' + n1(tipY) +
+          '" stroke="currentColor" stroke-width="' + stemW.toFixed(2) + '"/>');
+        if (n.d <= 2) {
+          var fl = down ? 'flag8thDown' : 'flag8thUp';
+          if (n.d === 1) fl = down ? 'flag16thDown' : 'flag16thUp';
+          out.push(glyph(fl, sx, tipY, k, 'flag'));
+        }
+      }
+      // 스타카토 점 (기둥 반대쪽)
+      if (n.art) {
+        var ay = n.step > 0 ? n.y - sp * 1.15 : n.y + sp * 1.15;
+        out.push('<circle class="stac" cx="' + n1(n.x) + '" cy="' + n1(ay) + '" r="' + n1(sp * 0.16) + '" fill="currentColor"/>');
+      }
+      // 붙임줄
+      if (n.parts.length > 1) {
+        for (var p = 1; p < n.parts.length; p++) {
+          var a = n.parts[p - 1], b2 = n.parts[p];
+          var xa = a.x + NH_RX * 0.8, xb = b2.x - NH_RX * 0.8;
+          var ty = (n.step >= 0) ? n.y + sp * 0.6 : n.y - sp * 0.6;
+          var bend = (n.step >= 0) ? sp * 0.6 : -sp * 0.6;
+          out.push('<path class="tie" d="M' + n1(xa) + ' ' + n1(ty) + ' Q' + n1((xa + xb) / 2) + ' ' + n1(ty + bend * 2) +
+            ' ' + n1(xb) + ' ' + n1(ty) + '" stroke="currentColor" stroke-width="' + Math.max(0.85, sp * 0.1).toFixed(2) + '" fill="none"/>');
+        }
+      }
+    });
+
+    // ── 빔
+    groups.forEach(function (g) {
+      if (g.items.length < 2) return;
+      var dir = g.dir;
+      var best = g.items[0];
+      g.items.forEach(function (m) { if (dir < 0 ? m.step < best.step : m.step > best.step) best = m; });
+      var by = dir < 0 ? yOf(best.step) + sp * 3.5 : yOf(best.step) - sp * 3.5;
+      g.items.forEach(function (m) {
+        var sx = m.x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
+        var from = m.y + (dir < 0 ? NH_RY * 0.6 : -NH_RY * 0.6);
+        out.push('<line class="stem" x1="' + n1(sx) + '" y1="' + n1(from) + '" x2="' + n1(sx) + '" y2="' + n1(by) +
+          '" stroke="currentColor" stroke-width="' + stemW.toFixed(2) + '"/>');
+      });
+      var sx1 = g.items[0].x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
+      var sx2 = g.items[g.items.length - 1].x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92);
+      out.push('<rect class="beam" x="' + n1(sx1) + '" y="' + n1(dir < 0 ? by : by - beamTh) + '" width="' + n1(Math.max(1, sx2 - sx1)) +
+        '" height="' + n1(beamTh) + '" fill="currentColor"/>');
+      var six = g.items.filter(function (m) { return m.d === 1; });
+      if (six.length) {
+        var y2 = dir < 0 ? by + beamTh + sp * 0.28 : by - beamTh - sp * 0.28;
+        var xs = six.map(function (m) { return m.x + (dir < 0 ? NH_RX * 0.92 : -NH_RX * 0.92); });
+        var xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs);
+        if (xb - xa > 2) {
+          out.push('<rect class="beam" x="' + n1(xa) + '" y="' + n1(dir < 0 ? y2 : y2 - beamTh * 0.75) + '" width="' + n1(xb - xa) +
+            '" height="' + n1(beamTh * 0.75) + '" fill="currentColor"/>');
+        }
+      }
+    });
+
+    return { svg: out.join(''), map: map };
+  }
+
+  window.BOGEY_STAFF = { layout: layout };
+})();

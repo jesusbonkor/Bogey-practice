@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """음악 진행 검수 — 예비박·도돌이·점프·총보 쪽 따라가기·메트로놈."""
 import sys
+import time
 from playwright.sync_api import sync_playwright
 import serve_bogey
 
@@ -24,7 +25,7 @@ def main():
     serve_bogey.start(8814)
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
-        pg = b.new_page()
+        pg = b.new_page(viewport={"width": 360, "height": 760})
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         goto(pg, BASE); pg.click("#startBtn"); pg.wait_for_timeout(350)
@@ -78,6 +79,62 @@ def main():
         g = pg.evaluate("()=>window.__bogey.A.bus.tpt1.gain.value")
         pg.evaluate("()=>{window.__bogey.state.mute.tpt1=false; window.__bogey.applyMix();}")
         say("음소거 즉시 반영", g < 0.001, g)
+
+        # ── 오선 파트보: 데이터 정합성(모든 마디가 16분음표 16칸을 빈틈·겹침 없이 채움)
+        bad = pg.evaluate("""() => {
+            const S = window.__bogey.scoreData, out = [];
+            for (const pid in S.parts) {
+                const bars = S.parts[pid].bars;
+                for (let i = 0; i < bars.length; i++) {
+                    let t = 0, sum = 0;
+                    for (const it of bars[i]) {
+                        if (it[1] !== t) out.push([pid, i + 1, 'gap', it[1], t]);
+                        t += it[2]; sum += it[2];
+                    }
+                    if (sum !== 16) out.push([pid, i + 1, 'sum', sum]);
+                }
+            }
+            return out.slice(0, 8);
+        }""")
+        say("파트보 데이터: 44마디 × 6파트가 4박을 정확히 채움", not bad, bad)
+
+        # ── 재생을 따라 재생선이 움직이고 단이 자동으로 넘어감
+        def wait_until(js, ms=12000, step=150):
+            t0 = time.time()
+            while (time.time() - t0) * 1000 < ms:
+                if pg.evaluate(js):
+                    return True
+                pg.wait_for_timeout(step)
+            return False
+
+        pg.evaluate("() => window.__bogey.stop(true)")
+        pg.wait_for_timeout(150)
+        pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = false; g.state.repeat = true;
+            document.querySelector('.part[data-part=\\"tpt1\\"]').click();
+            g.state.tempo = 1; g.ui_tempo && g.ui_tempo();
+            g.buildEvents(); g.start(1); }""")
+        pg.wait_for_timeout(600)
+        a = pg.evaluate("() => window.__bogey.score()")
+        pg.wait_for_timeout(900)
+        b2 = pg.evaluate("() => window.__bogey.score()")
+        say("재생선이 한 마디 안에서 오른쪽으로 움직임",
+            a["bar"] == 1 and b2["bar"] == 1 and b2["playhead"][0] > a["playhead"][0] + 2,
+            (a["bar"], a["playhead"][0], b2["playhead"][0]))
+        ok = wait_until("() => window.__bogey.score().bar >= 3")
+        c = pg.evaluate("() => window.__bogey.score()")
+        say("2마디 지나면 다음 단으로 자동 넘김", ok and c["sys"] == 1 and "-" in c["transform"],
+            (c["bar"], c["sys"], c["transform"]))
+        say("지금 마디가 파트보에서 강조됨", c["onIndex"] == c["bar"] - 1, (c["onIndex"], c["bar"]))
+        pg.screenshot(path="/workspace/work/bogey-practice-web/shots/score-playing.png")
+
+        # ── 도돌이: 18마디 뒤 3마디로 돌아가면 파트보도 그 단으로
+        pg.evaluate("""() => { const g = window.__bogey; g.stop(true); g.state.countIn = false;
+            g.state.tempo = 1; g.buildEvents(); g.start(18); }""")
+        ok = wait_until("() => window.__bogey.score().bar === 3")
+        r = pg.evaluate("() => window.__bogey.score()")
+        say("도돌이(18→3) 때 파트보도 3마디 단으로 되돌아감",
+            ok and r["bar"] == 3 and r["sys"] == 1 and r["onIndex"] == 2, (r["bar"], r["sys"], r["onIndex"]))
+        pg.evaluate("() => window.__bogey.stop(true)")
 
         say("콘솔 오류 없음", not errs, errs[:3])
         b.close()
