@@ -104,22 +104,29 @@ body{
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px}
 .sum-pill{
   border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#f4e9cd;
-  font:inherit;font-size:.66rem;font-weight:800;letter-spacing:-.01em;
-  padding:.32em .6em;border-radius:999px;cursor:pointer;white-space:nowrap;
-  max-width:66vw;overflow:hidden;text-overflow:ellipsis;
+  font:inherit;font-size:10.5px;font-weight:800;letter-spacing:-.01em;line-height:1.2;
+  padding:4px 8px;border-radius:999px;cursor:pointer;white-space:nowrap;
+  flex:0 1 auto;min-width:0;max-width:100%;
+  display:inline-flex;align-items:center;justify-content:center;
 }
 .sum-pill b{color:#ffe6a6}
 .sum-pill:active{transform:translateY(1px)}
-.topbar-t{font-size:.78rem;font-weight:800;color:#fff3d8;display:flex;align-items:center;gap:6px;letter-spacing:-.01em;white-space:nowrap}
+.topbar-t{font-size:12px;font-weight:800;color:#fff3d8;display:flex;align-items:center;gap:6px;letter-spacing:-.01em;white-space:nowrap;flex:0 0 auto}
+/* 아주 좁은 화면(280~360px)에서는 제목을 접고 설정 알약이 한 줄을 다 쓰게 한다 — 알약 글자가 잘리지 않게 */
+@media (max-width:380px){.topbar-t{display:none}.sum-pill{flex:1 1 auto;width:100%}}
 .topbar-t .dot{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 3px rgba(242,193,78,.18)}
 .topbar-s{font-size:.66rem;color:#93a0cf;letter-spacing:.12em}
 
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:rgba(255,255,255,.06);padding:3px;border-radius:11px}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:rgba(255,255,255,.06);padding:3px;border-radius:11px;min-width:0}
 .tab{
-  border:0;background:transparent;color:#c3cdf0;font:inherit;font-size:13px;font-weight:700;
-  padding:.32em .2em;border-radius:8px;cursor:pointer;white-space:nowrap;letter-spacing:-.01em;
+  border:0;background:transparent;color:#c3cdf0;font:inherit;font-size:11.5px;font-weight:700;
+  padding:5px 4px;border-radius:8px;cursor:pointer;white-space:nowrap;letter-spacing:-.02em;
+  min-width:0;overflow:hidden;
   transition:background .18s,color .18s,transform .12s;
 }
+.tab-em{margin-right:.12em}
+/* 280~360px에서는 그림표를 접는다 — 세 탭이 한 줄에 다 들어가고 글자가 잘리지 않는다 */
+@media (max-width:360px){.tab-em{display:none}.tab{padding:5px 2px}}
 .tab.is-on{background:linear-gradient(180deg,#fdd571,#e9ad2d);color:#3a2704;box-shadow:0 3px 0 rgba(120,84,6,.55)}
 .tab:active{transform:translateY(1px)}
 
@@ -134,6 +141,8 @@ body{
   color-scheme:light;
 }
 .sheet-head{display:flex;align-items:center;gap:.4em;font-size:.68rem}
+/* 듣기 모드 — 가로 모드에서 설정 알약이 좁아질 때 이 자리에 보인다 */
+.now-mode{display:none}
 .sheet-foot{display:flex;align-items:center;gap:.5em}
 .sheet-foot .bar-num{min-width:2.4em}
 .sheet-foot .bar-num b{font-size:clamp(1.02rem,4.2vw,1.3rem)}
@@ -224,21 +233,26 @@ body{
 .beat-row i.on.acc{background:linear-gradient(180deg,#ff9b8f,#c0322c);box-shadow:0 0 12px rgba(192,50,44,.55)}
 .progress{height:5px;border-radius:4px;background:#e2d7ba;overflow:hidden}
 .progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,#c0322c,#f2a23c,#f2c14e);border-radius:4px;transition:width .1s linear}
-.jump-row{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:0}
+.jump-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:0}
 .jump{
-  border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6ebff;font:inherit;font-size:12.5px;font-weight:700;
-  padding:.28em .1em;border-radius:8px;cursor:pointer;letter-spacing:.01em;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6ebff;
+  font:inherit;font-size:11px;font-weight:700;line-height:1;
+  height:28px;padding:0 4px;border-radius:8px;cursor:pointer;letter-spacing:-.01em;
+  white-space:nowrap;overflow:hidden;min-width:0;
+  display:flex;align-items:center;justify-content:center;
 }
 .jump.is-on{background:linear-gradient(180deg,#ffd873,#e9ad2d);border-color:#ffd873;color:#3a2704;box-shadow:0 2px 0 rgba(120,84,6,.5)}
 .jump:active{transform:translateY(1px)}
 
-/* 재생부 — 네 단추는 높이·글자 크기를 같게 맞춘다(들쑥날쑥 방지).
-   글자 크기는 px로 고정해 안드로이드 글자 확대에도 달라지지 않게 한다. */
-.transport{--btnH:40px;display:flex;align-items:center;gap:6px;padding:0 1px;flex:0 0 auto}
+/* 재생부 — 네 단추(▶·■ 처음·1회 반복·메트로놈)를 같은 격자에 넣는다.
+   flex로 두면 '■ 처음'이 제 폭을 다 차지해 나머지 두 단추가 잘렸다(280px 화면).
+   격자는 폭을 똑같이 나누므로 어느 폭에서도 넘치지 않는다. */
+.ctl-wrap{display:contents}
+.transport{--btnH:34px;display:grid;grid-template-columns:var(--btnH) repeat(3,minmax(0,1fr));
+           align-items:center;gap:4px;padding:0;flex:0 0 auto;min-width:0}
 .transport button{
-  height:var(--btnH);font-family:inherit;font-size:13px;font-weight:700;line-height:1;
-  letter-spacing:-.01em;white-space:nowrap;cursor:pointer;
+  height:var(--btnH);font-family:inherit;font-size:11px;font-weight:700;line-height:1;
+  letter-spacing:-.03em;white-space:nowrap;cursor:pointer;padding:0 3px;min-width:0;
 }
 .play-btn{
   width:var(--btnH);border-radius:50%;border:0;flex:0 0 auto;
@@ -262,7 +276,7 @@ body{
 .play-btn .pb{display:block;width:5px;height:15px;border-radius:2px;background:currentColor;box-shadow:0 1px 0 rgba(255,255,255,.18)}
 /* 정지(처음으로) — 남색 슬레이트. 반복·메트로놈과 같은 13px 한 줄 */
 .stop-btn{
-  flex:0 0 auto;width:auto;padding:0 11px;border-radius:11px;
+  width:100%;padding:0 3px;border-radius:10px;
   border:1.5px solid rgba(255,255,255,.16);
   background:linear-gradient(180deg,#31406f,#1d2a58 70%,#16204a 100%);color:#e9edff;
   display:inline-flex;align-items:center;justify-content:center;
@@ -271,10 +285,11 @@ body{
 }
 .stop-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.1)}
 .stop-btn[disabled]{opacity:.34;cursor:default;box-shadow:0 2px 0 #0c1533,inset 0 1px 0 rgba(255,255,255,.08)}
-.toggles{display:flex;gap:6px;flex:1 1 auto;min-width:0}
+/* 두 토글은 .toggles 껍데기를 없애고 격자 칸을 직접 나눠 갖는다 */
+.toggles{display:contents}
 .tg{
-  flex:1 1 0;min-width:0;border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7def7;
-  border-radius:11px;padding:0 6px;overflow:hidden;
+  width:100%;min-width:0;border:1.5px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d7def7;
+  border-radius:10px;padding:0 3px;overflow:hidden;
   display:inline-flex;align-items:center;justify-content:center;
 }
 .tg.is-on{background:linear-gradient(180deg,#2b4694,#213570);border-color:#7f96e8;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
@@ -357,13 +372,7 @@ body{
   .app{padding-top:calc(3px + env(safe-area-inset-top));padding-bottom:calc(3px + env(safe-area-inset-bottom));gap:3px}
   .sheet{padding:.3em .4em .26em}
   .sheet-head{font-size:.64rem}
-  .jump-row{gap:3px}
-  .jump{font-size:12.5px;padding:.26em .1em}
-  .tabs{padding:2px;gap:3px}
-  .tab{font-size:13px;padding:.3em .2em}
-  .topbar-t{font-size:.74rem}
-  .sum-pill{font-size:.62rem;padding:.3em .55em}
-  .transport{gap:5px}
+  .topbar-t{font-size:11.5px}
 }
 @media (max-height:560px){
   .mascot{width:min(34vw,140px);margin-bottom:0}
@@ -387,75 +396,79 @@ body{
 }
 
 /* ───────── 휴대폰 가로 모드 (높이 560px 이하) ─────────
-   가로 화면은 높이가 280~400px뿐이다. v14는 악보를 화면 폭 100%로 두고 점프·재생
-   단추를 아랫줄에 얹었는데, 568×320처럼 더 낮은 화면에서는 그 아랫줄이 악보판 위로
-   올라타 악보 아래(마디·박자)를 가렸다. v15는 악보를 왼쪽 70% 이상에 세로로 꽉 세우고,
-   단추는 모두 오른쪽 단(25~28%)에 세로로 모은다 — 탭·점프·재생은 각각 두 줄(2×2)로
-   접어 넣어 겹침이 생길 자리를 없앤다. */
+   가로 화면은 높이가 250~400px뿐이다. v15는 오른쪽 단에 탭 세 개를 세로로 쌓고
+   .app의 격자 행을 네 줄(auto·auto·1fr·auto)로 잡았는데, 삼성 인터넷의 글자 확대가
+   걸린 500×270 화면에서는 탭이 제 행을 넘쳐 아래 점프·재생 줄을 덮었다(단추가 화면
+   밖으로 밀려 남기도 했다). v16은
+     ① 탭을 화면 위 한 줄로 꺼내 왼쪽에 가로로 늘어놓고(그림표 없이), 설정 알약은
+        그 오른쪽에 둔다 — 탭이 넘칠 이유도, 다른 줄을 덮을 이유도 없다.
+     ② 오른쪽 단에는 점프 2×2와 재생 2×2만 .ctl-wrap 한 칸에 세로로 쌓는다 — 행을
+        겹쳐 잡지 않으므로 서로 덮을 수 없다.
+     ③ 오른쪽 단 폭은 clamp(126px, 26vw, 176px) — 악보가 화면 폭의 70% 이상을 갖는다.
+   단추 높이는 모두 px로 고정해(탭 24·점프 24·재생 28) 글자 확대에도 줄 높이가 변하지
+   않고, 글자는 10~10.5px로 줄여 136px 폭에서도 잘리지 않는다. */
 @media (orientation:landscape) and (max-height:560px){
   .app{
     max-width:none;margin:0;
     display:grid;
-    grid-template-columns:minmax(0,1fr) clamp(150px,25vw,192px);
-    grid-template-rows:auto auto minmax(0,1fr) auto;
-    grid-template-areas:"sheet sum" "sheet tabs" "sheet jump" "sheet ctrl";
-    gap:4px 6px;
+    grid-template-columns:minmax(0,1fr) clamp(126px,26vw,176px);
+    grid-template-rows:auto minmax(0,1fr);
+    grid-template-areas:"tabs sum" "sheet rail";
+    gap:4px 5px;
     padding:calc(3px + env(safe-area-inset-top)) 4px calc(3px + env(safe-area-inset-bottom));
     overflow:hidden;
   }
   #tab-practice{display:contents}
   #tab-practice[hidden]{display:none}
 
-  /* ── 오른쪽 단 1줄: 설정 요약 알약 ── */
-  .topbar{grid-area:sum;align-self:start;justify-self:stretch;min-width:0;gap:0;padding:0}
-  .topbar-t{display:none}
-  .sum-pill{max-width:100%;width:100%;font-size:11px;line-height:1.2;padding:5px 7px;text-align:left}
+  /* ── 위 한 줄 왼쪽: 탭 세 개를 가로로 (280px 화면과 같은 격자) ── */
+  .tabs{grid-area:tabs;align-self:center;justify-self:stretch;min-width:0;
+        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:2px;border-radius:9px}
+  .tab{font-size:10.5px;line-height:1;padding:5px 2px;border-radius:6px}
+  .tab-em{display:none}
 
-  /* ── 오른쪽 단 2줄: 탭 세 개를 세로로 (가로로 늘어놓으면 150px 안에서 글자가 잘린다) ── */
-  .tabs{grid-area:tabs;align-self:start;justify-self:stretch;
-        grid-template-columns:1fr;gap:2px;padding:2px;border-radius:9px}
-  .tab{font-size:11px;line-height:1.15;padding:5px 2px;border-radius:7px}
+  /* ── 위 한 줄 오른쪽: 설정 알약(내 파트만) ── */
+  .topbar{grid-area:sum;align-self:center;justify-self:stretch;min-width:0;gap:0;padding:0}
+  .topbar-t{display:none}
+  .sum-pill{max-width:100%;width:100%;font-size:10px;line-height:1.15;padding:5px 6px;text-align:center}
+  .sum-m,.sum-t{display:none}
+  /* 알약에서 빠진 듣기 모드는 악보 머리줄에 보인다 */
+  .now-mode{display:inline;font-size:10.5px;font-weight:700;color:#6a6f8c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   /* ── 왼쪽: 악보 — 폭 70% 이상, 높이는 화면 전부 ── */
   .sheet{grid-area:sheet;min-height:0;height:100%;padding:3px 5px;gap:2px;border-radius:11px}
   #staffWrap{min-height:0}
-  .sheet-head{flex:0 0 auto;height:15px;font-size:11px;line-height:15px;gap:5px}
-  .mark-tag{font-size:11px;line-height:13px;padding:1px 5px;border-radius:5px;box-shadow:0 1px 0 var(--red-d)}
-  .now-part,.now-bar{font-size:11px}
+  .sheet-head{flex:0 0 auto;height:15px;font-size:10.5px;line-height:15px;gap:5px}
+  .mark-tag{font-size:10.5px;line-height:13px;padding:1px 5px;border-radius:5px;box-shadow:0 1px 0 var(--red-d)}
+  .now-part,.now-bar{font-size:10.5px}
   .sheet-foot{flex:0 0 auto;height:16px;gap:6px;line-height:1}
   .sheet-foot .bar-num b{font-size:16px}
   .sheet-foot .bar-num span{font-size:9px}
   .sheet-foot .beat-row i{height:9px;border-radius:4px;font-size:8px;box-shadow:inset 0 1px 1px rgba(0,0,0,.12)}
   .sheet-foot .progress{height:4px}
 
-  /* ── 오른쪽 단 3줄: 점프 알약 네 개 2×2 ── */
-  .jump-row{grid-area:jump;align-self:center;justify-self:stretch;
-            grid-template-columns:1fr 1fr;gap:4px;margin:0}
-  .jump{height:28px;min-height:0;font-size:11px;line-height:1;padding:0 2px;border-radius:8px;
+  /* ── 오른쪽 단: 점프 2×2 위에 재생 2×2 — 한 칸(.ctl-wrap)에 세로로 쌓아 겹칠 수 없다 ── */
+  .ctl-wrap{grid-area:rail;align-self:center;justify-self:stretch;
+            display:flex;flex-direction:column;gap:4px;min-height:0;min-width:0}
+  .jump-row{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:0}
+  .jump{height:24px;min-height:0;font-size:10px;line-height:1;padding:0 2px;border-radius:7px;
         display:flex;align-items:center;justify-content:center}
-
-  /* ── 오른쪽 단 4줄: 재생 단추 네 개 2×2 (모두 같은 높이 36px) ── */
-  .transport{grid-area:ctrl;align-self:end;justify-self:stretch;
-             display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:0;--btnH:36px}
+  .transport{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:0;--btnH:28px}
   .toggles{display:contents}
-  .transport button{width:100%;height:36px;font-size:12px;padding:0;border-radius:9px}
-  .play-btn{width:100%;height:36px;border-radius:10px}
-  .play-btn span{font-size:16px}
-  .play-btn .pb{width:4px;height:13px}
-  .stop-btn{padding:0}
-  .tg{padding:0;width:100%;height:36px;border-radius:9px}
+  .transport button{width:100%;height:28px;font-size:10.5px;padding:0 3px;border-radius:8px}
+  .play-btn{width:100%;height:28px;border-radius:8px}
+  .play-btn span{font-size:14px}
+  .play-btn .pb{width:4px;height:11px}
+  .stop-btn{padding:0 3px}
+  .tg{padding:0 3px;width:100%;height:28px;border-radius:8px}
 
   /* 음량·총보 화면: 머리 한 줄(탭·설정)만 두고 나머지는 판이 다 쓴다 */
   .app:has(#tab-practice[hidden]){
     display:grid;
-    grid-template-columns:auto minmax(0,1fr);
+    grid-template-columns:minmax(0,1fr) clamp(126px,26vw,176px);
     grid-template-rows:auto minmax(0,1fr);
-    grid-template-areas:"tabs top" "pane pane";
+    grid-template-areas:"tabs sum" "pane pane";
   }
-  .app:has(#tab-practice[hidden]) .tabs{grid-template-columns:repeat(3,auto);justify-self:start;align-self:center}
-  .app:has(#tab-practice[hidden]) .tab{font-size:12px;padding:5px 8px}
-  .app:has(#tab-practice[hidden]) .topbar{grid-area:top;align-self:center;justify-self:end}
-  .app:has(#tab-practice[hidden]) .sum-pill{width:auto;max-width:52vw;font-size:11.5px;padding:5px 9px}
   .app:has(#tab-practice[hidden]) .pane{grid-area:pane;min-height:0}
 
   /* ── 표지: 마스코트·제목·시작 단추를 화면 위쪽에 단단히 모은다 ── */

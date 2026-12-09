@@ -1132,7 +1132,7 @@ def notation_detail(b):
 
 def transport_ui(b):
     """하단 네 단추: 높이 통일·한 줄 글씨·화면 안 (여러 화면·글자 크기)."""
-    print("\n== 하단 단추 크기·글자 (v12) ==")
+    print("\n== 하단 단추 크기·글자 (v16) ==")
     cases = [(320, 660, None), (360, 760, None), (390, 844, None),
              (320, 660, "125%"), (360, 760, "125%"), (360, 540, "22px"), (360, 640, "22px")]
     for w, h, root in cases:
@@ -1151,8 +1151,8 @@ def transport_ui(b):
         r = pg.evaluate(TRANS_JS)
         say(f"{tag} 네 단추 높이 같음(차 {round(r['hMax'] - r['hMin'], 1)}px)",
             (r["hMax"] - r["hMin"]) <= 2, r["hs"])
-        say(f"{tag} 네 단추 높이 40px", r["hMin"] == 40 and r["hMax"] == 40, r["hs"])
-        say(f"{tag} 네 단추 글자 크기 13px로 같음", len(set(r["fs"])) == 1 and r["fs"][0] == "13px", r["fs"])
+        say(f"{tag} 네 단추 높이 34px(v16)", r["hMin"] == 34 and r["hMax"] == 34, r["hs"])
+        say(f"{tag} 네 단추 글자 크기 11px로 같음(v16)", len(set(r["fs"])) == 1 and r["fs"][0] == "11px", r["fs"])
         txt = pg.evaluate("""() => ['playBtn','stopBtn','repeatBtn','metroBtn'].map(id => document.getElementById(id).innerText.replace(/\\s+/g,' ').trim())""")
         say(f"{tag} 단추 글자: ■ 처음·1회 반복·메트로놈(그림표 없음)",
             txt[1] == "■ 처음" and txt[2] == "1회 반복" and txt[3] == "메트로놈" and "🔁" not in "".join(txt) and "🥁" not in "".join(txt), txt)
@@ -1248,8 +1248,8 @@ RAIL_JS = """
 
 
 def landscape(b):
-    """휴대폰 가로 모드(v15): 악보는 왼쪽 70% 이상에 두 줄 이상, 단추는 오른쪽 단에 2×2로 모은다."""
-    print("\n== 가로 모드 (v15) ==")
+    """휴대폰 가로 모드(v16): 악보는 왼쪽 70% 이상, 단추는 위 한 줄(탭·알약)과 오른쪽 단(점프·재생)에."""
+    print("\n== 가로 모드 (v16) ==")
     for w, h, root in [(568, 320, None), (640, 360, None), (740, 360, None), (800, 360, None),
                        (568, 320, "22px"), (640, 360, "22px")]:
         tag = f"{w}x{h}" + (f" root={root}" if root else "")
@@ -1293,42 +1293,49 @@ def landscape(b):
         say(f"{tag} 글자·단추 잘림 없음", not clip and not [x for x in rail["sum"] + rail["tabs"] + rail["jump"] + rail["trans"] if x["clip"]],
             (clip, [x["txt"] for x in rail["sum"] + rail["tabs"] + rail["jump"] + rail["trans"] if x["clip"]]))
         say(f"{tag} 오른쪽 단 단추끼리 겹침 없음", not rail["over"], rail["over"][:4])
-        # 3) 왼쪽 악보가 화면 폭 70% 이상·면적 68% 이상
+        # 3) 왼쪽 악보가 화면 폭 70% 이상·면적 60% 이상(위 탭 한 줄 높이만큼 줄었다)
         say(f"{tag} 악보판 폭이 화면의 70% 이상 ({r['sheet']['w']}/{r['vw']} = {r['sheet']['w']/r['vw']*100:.1f}%)",
             r["sheet"]["w"] >= 0.70 * r["vw"], r["sheet"])
-        say(f"{tag} 악보판 면적이 화면의 68% 이상 ({area*100:.1f}%)", area >= 0.68, r["sheet"])
-        say(f"{tag} 악보판 높이 {r['staff']['h']}px (≥190)", r["staff"]["h"] >= 190, r["staff"])
-        say(f"{tag} 악보는 왼쪽, 단추는 그 오른쪽", rail["railL"] >= r["sheet"]["r"] - 1,
-            (rail["railL"], r["sheet"]["r"]))
+        say(f"{tag} 악보판 면적이 화면의 60% 이상 ({area*100:.1f}%)", area >= 0.60, r["sheet"])
+        say(f"{tag} 악보판 높이 {r['staff']['h']}px (≥175)", r["staff"]["h"] >= 175, r["staff"])
+        say(f"{tag} 악보는 왼쪽, 단추는 그 오른쪽",
+            min(x["l"] for x in rail["jump"] + rail["trans"]) >= r["sheet"]["r"] - 1 and rail["sum"][0]["l"] >= r["sheet"]["r"] - 1,
+            (min(x["l"] for x in rail["jump"] + rail["trans"]), rail["sum"][0]["l"], r["sheet"]["r"]))
         # 4) 악보 두 단 이상이 잘리지 않고 다 보임
         say(f"{tag} 악보 단 {sy['full']}개가 화면 안에 온전히(≥2)", sy["full"] >= 2, sy)
         say(f"{tag} 단이 g.sys로 묶여 있음", sy["nSys"] >= 2, sy["nSys"])
         say(f"{tag} 악보·오선이 그려짐",
             r["geo"]["sp"] >= 7 and pg.evaluate("() => document.querySelectorAll('#staffTrack .nh').length") > 40, r["geo"])
         say(f"{tag} 악보 머리줄이 얇음({bt['headH']}px ≤ 22)", bt["headH"] <= 22, bt["headH"])
-        # 5) 오른쪽 단: 설정 알약 1 + 탭 3(세로) + 점프 4(2×2) + 재생 4(2×2)
+        # 5) 위 한 줄: 탭 3(가로) + 설정 알약, 오른쪽 단: 점프 4(2×2) + 재생 4(2×2)
         say(f"{tag} 설정 알약 한 줄", len(rail["sum"]) == 1 and rail["sum"][0]["ws"] == "nowrap" and not rail["sum"][0]["clip"],
             rail["sum"])
-        say(f"{tag} 탭 세 개가 오른쪽 단에 세로로", len(rail["tabs"]) == 3 and
-            len({round(x["l"]) for x in rail["tabs"]}) == 1 and len({round(x["t"]) for x in rail["tabs"]}) == 3 and
-            all(x["ws"] == "nowrap" for x in rail["tabs"]) and all(x["fs"] == "11px" for x in rail["tabs"]),
+        say(f"{tag} 탭 세 개가 화면 위 한 줄에 가로로", len(rail["tabs"]) == 3 and
+            len({round(x["l"]) for x in rail["tabs"]}) == 3 and len({round(x["t"]) for x in rail["tabs"]}) == 1 and
+            all(x["ws"] == "nowrap" for x in rail["tabs"]) and all(x["fs"] == "10.5px" for x in rail["tabs"]),
             [(x["txt"], x["l"], x["t"], x["fs"]) for x in rail["tabs"]])
         say(f"{tag} 점프 알약 네 개가 2×2", len(rail["jump"]) == 4 and
             len({round(x["l"]) for x in rail["jump"]}) == 2 and len({round(x["t"]) for x in rail["jump"]}) == 2 and
-            all(abs(x["h"] - 28) <= 0.6 for x in rail["jump"]) and all(x["ws"] == "nowrap" for x in rail["jump"]),
+            all(abs(x["h"] - 24) <= 0.6 for x in rail["jump"]) and all(x["ws"] == "nowrap" for x in rail["jump"]),
             [(x["txt"], x["l"], x["t"], x["h"]) for x in rail["jump"]])
         say(f"{tag} 재생 단추 네 개가 2×2", len(rail["trans"]) == 4 and
             len({round(x["l"]) for x in rail["trans"]}) == 2 and len({round(x["t"]) for x in rail["trans"]}) == 2,
             [(x["txt"], x["l"], x["t"]) for x in rail["trans"]])
-        say(f"{tag} 재생 단추 높이 모두 36px({bt['hs']})",
-            (max(bt["hs"]) - min(bt["hs"])) <= 0.5 and abs(bt["hs"][0] - 36) <= 0.6, bt["hs"])
-        say(f"{tag} 재생 단추 글자 12px로 같음·한 줄",
-            len(set(bt["fs"])) == 1 and bt["fs"][0] == "12px" and
+        say(f"{tag} 재생 단추 높이 모두 28px({bt['hs']})",
+            (max(bt["hs"]) - min(bt["hs"])) <= 0.5 and abs(bt["hs"][0] - 28) <= 0.6, bt["hs"])
+        say(f"{tag} 재생 단추 글자 10.5px로 같음·한 줄",            len(set(bt["fs"])) == 1 and bt["fs"][0] == "10.5px" and
             all(x["ws"] == "nowrap" for x in rail["trans"]) and
             not {k: v for k, v in t["labels"].items() if v > 1} and not {k: v for k, v in t["mark"].items() if v != 1},
             (bt["fs"], t["labels"], t["mark"]))
-        say(f"{tag} 점프·재생이 오른쪽 단에서 서로 겹치지 않고 한 열에",
-            r["vw"] - rail["railR"] <= 8 and rail["railR"] <= r["vw"] + 1, (rail["railR"], r["vw"]))
+        say(f"{tag} 네 줄(탭·알약 / 점프 / 재생)이 서로 겹치지 않음",
+            r["topbar"]["l"] >= r["tabs"]["r"] - 1 and
+            r["tabs"]["b"] <= r["jump"]["t"] + 1 and r["jump"]["b"] <= r["transport"]["t"] + 1,
+            (r["topbar"]["l"], r["tabs"]["r"], r["tabs"]["b"], r["jump"]["t"], r["jump"]["b"], r["transport"]["t"]))
+        say(f"{tag} 단추가 모두 화면 안", not rail["outside"], rail["outside"][:4])
+        say(f"{tag} 점프·재생이 악보 오른쪽 한 열에",
+            min(x["l"] for x in rail["jump"] + rail["trans"]) >= r["sheet"]["r"] - 1 and
+            r["vw"] - rail["railR"] <= 8 and rail["railR"] <= r["vw"] + 1,
+            (min(x["l"] for x in rail["jump"] + rail["trans"]), r["sheet"]["r"], rail["railR"], r["vw"]))
         say(f"{tag} 악보판이 흰 종이(강제 다크 아님)",
             pg.evaluate("() => getComputedStyle(document.querySelector('#staffWrap')).backgroundColor") == "rgb(255, 253, 247)",
             pg.evaluate("() => getComputedStyle(document.querySelector('#staffWrap')).backgroundColor"))
@@ -1501,6 +1508,94 @@ def v13(b):
     ctx.close()
 
 
+TEXTZOOM_JS = """
+(k) => {
+  const els = [...document.querySelectorAll('body *')];
+  const snap = els.map(el => [el, parseFloat(getComputedStyle(el).fontSize)]);
+  snap.forEach(([el, fs]) => { if (fs) el.style.setProperty('font-size', (fs * k).toFixed(2) + 'px', 'important'); });
+  return els.length;
+}
+"""
+
+V16_JS = """
+() => {
+  const vw = innerWidth, vh = innerHeight;
+  const sel = '.tab, #jumpRow .jump, .transport button, #sumPill';
+  const els = [...document.querySelectorAll(sel)].filter(e => {
+    const cs = getComputedStyle(e);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && e.getClientRects().length; });
+  const bad = [], outside = [];
+  els.forEach(e => {
+    const t = e.textContent.replace(/\\s+/g, ' ').trim();
+    if (e.scrollWidth > e.clientWidth + 1) bad.push(t + ' ' + e.scrollWidth + '>' + e.clientWidth);
+    if (e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflow === 'hidden') bad.push(t + ' h' + e.scrollHeight + '>' + e.clientHeight);
+    const r = e.getBoundingClientRect();
+    if (r.bottom > vh + 1 || r.top < -1 || r.right > vw + 1 || r.left < -1)
+      outside.push(t + ' ' + Math.round(r.left) + ',' + Math.round(r.top) + '..' + Math.round(r.right) + ',' + Math.round(r.bottom));
+  });
+  const R = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect();
+    return {t: r.top, b: r.bottom, l: r.left, r: r.right}; };
+  const rows = [['topbar', R('.topbar')], ['tabs', R('.tabs')], ['jump', R('.jump-row')], ['trans', R('.transport')]];
+  const overlap = [];
+  for (let i = 0; i < rows.length; i++)
+    for (let j = i + 1; j < rows.length; j++) {
+      const a = rows[i][1], c = rows[j][1];
+      if (!a || !c) continue;
+      const ox = Math.min(a.r, c.r) - Math.max(a.l, c.l), oy = Math.min(a.b, c.b) - Math.max(a.t, c.t);
+      if (ox > 1 && oy > 1) overlap.push(rows[i][0] + '~' + rows[j][0] + ' ' + Math.round(ox) + 'x' + Math.round(oy));
+    }
+  const tr = [...document.querySelectorAll('.transport button')].map(e => ({w: e.getBoundingClientRect().width, t: e.getBoundingClientRect().top, id: e.id}));
+  const sheet = document.querySelector('.sheet');
+  const textW = tr.filter(x => x.id !== 'playBtn').map(x => +x.w.toFixed(1));
+  return {vw: vw, vh: vh, n: els.length, bad: bad, outside: outside, overlap: overlap,
+          docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight,
+          sheetW: sheet ? Math.round(sheet.getBoundingClientRect().width) : vw,
+          transRows: [...new Set(tr.map(x => Math.round(x.t)))].length,
+          transEqual: (Math.max(...textW) - Math.min(...textW)) <= 1, textW: textW};
+}
+"""
+
+
+def v16(b):
+    """v16: 280px 세로 · 500×270 가로(글자 확대 1.35 포함)에서 단추가 잘리지도, 줄이 겹치지도 않는다."""
+    print("\n== v16 초소형 화면(280·500×270) 단추 ==")
+    cases = [(280, 560, 1.0, "portrait-280x560"),
+             (280, 560, 1.35, "portrait-280x560-zoom135"),
+             (500, 280, 1.0, "landscape-500x280"),
+             (500, 270, 1.0, "landscape-500x270"),
+             (500, 270, 1.35, "landscape-500x270-zoom135"),
+             (480, 260, 1.35, "landscape-480x260-zoom135")]
+    for w, h, k, name in cases:
+        tag = f"{w}x{h}" + (f" 글자{k}" if k != 1.0 else "")
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR")
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        pg.wait_for_timeout(300)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(700)
+        if k != 1.0:
+            pg.evaluate(TEXTZOOM_JS, k)
+            pg.wait_for_timeout(250)
+        d = pg.evaluate(V16_JS)
+        say(f"{tag} 단추·탭·알약 잘림 없음 (scrollWidth<=clientWidth, {d['n']}개)", not d["bad"], d["bad"][:6])
+        say(f"{tag} 문서 넘침 없음", d["docW"] <= d["vw"] and d["docH"] <= d["vh"] + 1,
+            (d["docW"], d["docH"], d["vw"], d["vh"]))
+        say(f"{tag} 단추가 모두 화면 안", not d["outside"], d["outside"][:5])
+        if "landscape" in name:
+            say(f"{tag} 줄끼리 세로 겹침 0", not d["overlap"], d["overlap"][:4])
+            say(f"{tag} 악보 폭 70% 이상 ({d['sheetW']}/{d['vw']}={d['sheetW']/d['vw']*100:.1f}%)",
+                d["sheetW"] >= 0.70 * d["vw"], d["sheetW"])
+        else:
+            say(f"{tag} 재생 단추 네 개가 한 줄·글단추 세 개 폭 같음 {d['textW']}", d["transRows"] == 1 and d["transEqual"],
+                (d["transRows"], d["textW"]))
+        pg.screenshot(path=f"{OUT}/v16-{name}.png")
+        say(f"{tag} 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -1517,6 +1612,7 @@ def run():
         collisions(b)
         notation_detail(b)
         v13(b)
+        v16(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

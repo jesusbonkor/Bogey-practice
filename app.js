@@ -680,6 +680,9 @@
       if (a) a.textContent = who;
       if (b) b.textContent = mode;
       if (c) c.textContent = t;
+      /* 가로 모드에서는 설정 알약이 좁아 듣기 모드를 악보 머리줄에 보여 준다 */
+      var nm = $('#nowMode');
+      if (nm) nm.textContent = mode;
     },
     part: function () {
       $$('#partRow .part').forEach(function (el) {
