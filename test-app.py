@@ -171,12 +171,33 @@ def funcs(b):
     pg.wait_for_timeout(400)
 
     form = pg.evaluate("""() => ({
-      rep: window.__bogey.formBars().length,
-      single: (window.__bogey.state.repeat = false, window.__bogey.formBars().length),
-      back: (window.__bogey.state.repeat = true, window.__bogey.formBars()[0])
+      bars: window.__bogey.formBars().length,
+      pass: window.__bogey.P.passLen,
+      single: window.__bogey.state.repeatCount
     })""")
-    say("반복 켜면 66마디(도돌이 포함)", form["rep"] == 66, form["rep"])
-    say("반복 끄면 44마디", form["single"] == 44, form["single"])
+    say("악보 도돌이는 늘 켜짐 — 66마디(토글 없이 기본)", form["bars"] == 66 and form["pass"] == 264, form)
+
+    # 전체 반복 버튼: 1회 → 2회 → 3회 → 계속 → 1회
+    pg.click("#sumPill"); pg.wait_for_timeout(200)
+    pg.click(".mode[data-mode='all']"); pg.wait_for_timeout(260)
+    pg.evaluate("() => { const g=window.__bogey; g.state.repeatCount=1; g.repeatLabel(); }")
+    cyc, labels, cls = [], [], []
+    for _ in range(4):
+        pg.click("#repeatBtn"); pg.wait_for_timeout(120)
+        r = pg.evaluate("""() => [window.__bogey.state.repeatCount,
+            document.querySelector('#repeatNum').textContent.trim(),
+            document.querySelector('#repeatBtn').className,
+            localStorage.getItem('bogey.v1')]""")
+        cyc.append(r[0]); labels.append(r[1]); cls.append(r[2])
+    say("전체 반복 버튼이 1회→2회→3회→계속→1회 순환", cyc == [2, 3, 0, 1], cyc)
+    say("버튼 글자: 🔁 2회·🔁 3회·🔁 계속·🔁 1회",
+        labels[0].endswith("2회") and labels[1].endswith("3회") and labels[2].endswith("계속") and labels[3].endswith("1회"), labels)
+    say("1회일 때만 강조 없음(is-on)", ("is-on" not in cls[3]) and all("is-on" in c for c in cls[:3]), cls)
+    saved = pg.evaluate("() => JSON.parse(localStorage.getItem('bogey.v1')).repeatCount")
+    say("반복 횟수를 기억함(localStorage)", saved == 1, saved)
+    pg.click("#repeatBtn"); pg.wait_for_timeout(120)
+    say("바꾼 횟수가 저장됨", pg.evaluate("() => JSON.parse(localStorage.getItem('bogey.v1')).repeatCount") == 2)
+    pg.evaluate("() => { const g=window.__bogey; g.state.repeatCount=1; g.repeatLabel(); }")
 
     bd = pg.evaluate("() => [window.__bogey.beatDur(), window.__bogey.beatDur()]")
     def set_tempo(v):
@@ -318,6 +339,38 @@ REST_JS = """() => {
            minGap: +minGap.toFixed(1), minGapSp: +(minGap / sp).toFixed(2) };
 }"""
 
+REPEAT_GAP_JS = """() => {
+  // 마디 18·27(1번 괄호 끝 = 도돌이표)에서 마지막 음표·점·깃발이 :|| 와 겹치지 않는지
+  const g = window.__bogey, geo = g.staff.geo, sp = geo.sp;
+  const svg = document.querySelector('#staffTrack svg');
+  const sr = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+  const sc = sr.width / vb.width;
+  const ux = r => (r.left - sr.left) / sc, rig = r => (r.right - sr.left) / sc, uy = r => (r.top - sr.top) / sc;
+  const out = [];
+  [18, 27].forEach(bar => {
+    const info = geo.bars[bar - 1];
+    const sysTop = info.sys * geo.sysH, sysBot = sysTop + geo.sysH;
+    let noteRight = -1e9, kind = '', blLeft = 1e9, blRight = -1e9;
+    svg.querySelectorAll('.nh, .dot, .rest, .acc, .stem, .flag, .stac, .marc, .tie, .beam, .bl').forEach(e => {
+      const r = e.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      const t = uy(r);
+      if (t < sysTop || t > sysBot) return;           // 같은 x 대의 다른 단은 건너뜀
+      const cls = e.getAttribute('class') || '';
+      if (cls === 'bl') {
+        if (Math.abs(rig(r) - info.x1) < 1.6) { blLeft = Math.min(blLeft, ux(r)); blRight = Math.max(blRight, rig(r)); }
+        return;
+      }
+      if (ux(r) >= info.x0 - 0.5 && rig(r) <= info.x1 + 0.5) {
+        if (rig(r) > noteRight) { noteRight = rig(r); kind = cls; }
+      }
+    });
+    out.push({ part: g.state.part, bar: bar, sp: +sp.toFixed(2), kind: kind,
+               marginSp: blLeft < 1e8 ? +((blLeft - noteRight) / sp).toFixed(2) : null });
+  });
+  return out;
+}"""
+
 RESTDATA_JS = """() => {
   // 인쇄본 그대로: 마디마다 16칸(4/4)이 정확히 차야 하고, 16분쉼표도 인쇄된 만큼 있어야 한다
   const parts = window.__bogey.scoreData.parts;
@@ -441,6 +494,24 @@ def score_ui(b):
     say("6파트 44마디: 쉼표가 음표·임시표·쉼표와 하나도 안 붙음", not rest_bad, rest_bad[:2])
     say("6파트 44마디: 쉼표와 이웃 음표 중심 간격 ≥ 1.5칸", min_sp >= 1.5, min_sp)
     say("쉼표가 화면에 그려짐(파트별 10개 이상)", total_rests >= 60, total_rests)
+
+    # ── 도돌이표(:‖)와 마지막 음표 간격 — 18·27마디 6파트 전부
+    print("\n== 도돌이표와 마지막 음표 간격 ==")
+    gaps = []
+    for pid in ["tpt1", "tpt2", "euph1", "euph2", "tbn", "tuba"]:
+        pick_part(pg, pid, 340)
+        gaps += pg.evaluate(REPEAT_GAP_JS)
+    print("   ", gaps)
+    badgap = [g for g in gaps if g["marginSp"] is None or g["marginSp"] < 1.2]
+    say("마디 18·27 도돌이표: 마지막 음표·점·깃발이 닿지 않음(간격 ≥ sp×1.2)", not badgap,
+        badgap or [min(g["marginSp"] for g in gaps)])
+    pick_part(pg, "euph1", 380)
+    pg.evaluate("() => window.__bogey.staffPlace(27)")
+    pg.wait_for_timeout(520)
+    pg.query_selector("#staffWrap").screenshot(path=f"{OUT}/v10-euph1-bar27.png")
+    pg.evaluate("() => window.__bogey.staffPlace(18)")
+    pg.wait_for_timeout(520)
+    pg.query_selector("#staffWrap").screenshot(path=f"{OUT}/v10-euph1-bar18.png")
     pick_part(pg, "tpt1", 340)
     # ── 설정 시트: 파트·듣기·빠르기를 고르면 악보만 남는다
     print("\n== 설정 시트 ==")

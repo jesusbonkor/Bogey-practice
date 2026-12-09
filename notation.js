@@ -132,7 +132,14 @@
         if (leadAcc) padL += sp * 0.95;
         // 도돌이표(굵은 줄 + 점)가 있는 마디는 그만큼 더
         if (geo.repeatStarts.indexOf(b) >= 0) padL += sp * 1.5;
-        var usable = Math.max(10, barW - padL - Math.max(2.5, sp * 0.7));
+        // 마디 오른쪽: 마디줄 앞에 도돌이표(:‖)나 끝마디줄이 서면 그 잉크 폭만큼
+        // 오른쪽을 비워 마지막 음표 머리·기둥·깃발·점이 절대 닿지 않게 한다
+        var rightPad = Math.max(2.5, sp * 0.7);
+        var isRepeatEnd = geo.repeatEnds.indexOf(b) >= 0;
+        var isFinalBar = (b === firstBarNo + NB - 1);
+        if (isRepeatEnd) rightPad = Math.max(rightPad, sp * 4.2);   // 점(1.85칸) + 음표 잉크(1.0칸) + 틈
+        else if (isFinalBar) rightPad = Math.max(rightPad, sp * 3.0); // 겹마디줄(0.68칸) + 음표 잉크 + 틈
+        var usable = Math.max(10, barW - padL - rightPad);
 
         var info = { bar: b, sys: s, x0: bx0, x1: bx1, padL: padL, usable: usable,
                      midY: midY, staffTop: staffTop, staffBot: staffBot, map: null };
@@ -289,9 +296,9 @@
       }
       for (var n2 = 0; n2 < evs.length; n2++) { map.x[n2] = evs[n2]._x; }
     })();
-    // 마디 끝을 이어 재생선이 끊기지 않게
+    // 마디 끝을 이어 재생선이 끊기지 않게 (도돌이표가 있어도 마디줄까지 간다)
     map.t.push(4);
-    map.x.push(x0 + info.usable + sp * 0.35);
+    map.x.push(info.x1 - Math.max(1, sp * 0.25));
 
     function xOfT(t16) {                // 박(16분 단위) → x
       var bt = t16 / 4;

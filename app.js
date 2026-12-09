@@ -14,7 +14,7 @@
     part: 'tpt1',
     mode: 'all',          // all | mine | minus
     tempo: 1,             // 0.75 | 0.85 | 1
-    repeat: true,
+    repeatCount: 1,       // 전체 연습 반복 횟수: 1 | 2 | 3 | 0(계속) — 악보 도돌이는 늘 켜짐
     metro: false,
     countIn: true,
     vols: {}, mute: {}, solo: {},
@@ -33,14 +33,15 @@
       state.tempo = [0.75, 0.85, 1].indexOf(saved.tempo) >= 0 ? saved.tempo : 1;
       state.metro = !!saved.metro;
       state.countIn = saved.countIn !== false;
-      state.repeat = saved.repeat !== false;
+      state.repeatCount = [0, 1, 2, 3].indexOf(saved.repeatCount) >= 0 ? saved.repeatCount : 1;
     }
   } catch (e) {}
   function persist() {
     try {
       localStorage.setItem('bogey.v1', JSON.stringify({
         vols: state.vols, mute: state.mute, part: state.part, mode: state.mode,
-        tempo: state.tempo, metro: state.metro, countIn: state.countIn, repeat: state.repeat
+        tempo: state.tempo, metro: state.metro, countIn: state.countIn,
+        repeatCount: state.repeatCount
       }));
     } catch (e) {}
   }
@@ -269,13 +270,23 @@
   var P = {
     resumeBar: 1,
     on: false, timer: null, startT: 0, evs: [], idx: 0, bars: [], countStart: 0, countOn: false,
-    lastBar: 0, stopAt: 0
+    lastBar: 0, stopAt: 0,
+    /* 전체 연습 반복(회차) 상태 */
+    passLen: 0,          // 한 바퀴(도돌이 포함 66마디)의 박 수
+    p0: 0,               // 첫 회차를 시작한 박(마디 점프하면 0이 아님)
+    rounds: 1,           // 이번 재생에서 돌 횟수(Infinity = 계속)
+    round: 0,            // 지금 회차(0부터)
+    segStart: 0,         // 지금 회차가 시작하는 오디오 시각
+    segFrom: 0,          // 지금 회차를 시작한 박
+    segIdx: 0,           // 지금 회차에서 예약할 음표 위치
+    metroIdx: 0,         // 지금 회차에서 찍을 박 위치
+    roundShown: 0
   };
 
+  /* 악보의 도돌이표는 늘 켜져 있다 — 인쇄본 그대로 66마디 */
   function formBars() {
-    var src = state.repeat ? D.form.repeat : D.form.single;
     var out = [];
-    src.forEach(function (rg) {
+    (D.form.repeat || D.form.single).forEach(function (rg) {
       for (var b = rg[0]; b <= rg[1]; b++) out.push(b);
     });
     return out;
@@ -295,14 +306,19 @@
     });
     evs.sort(function (a, b) { return a.b - b.b; });
     P.evs = evs;
-    P.idx = 0;
+    P.passLen = P.bars.length * BEATS;
+    P.segIdx = 0;
+    P.metroIdx = 0;
   }
 
-  function start(fromBar) {
+  /* roundsLeft: 남은 회차(0 = 계속). 생략하면 설정된 repeatCount를 쓴다. */
+  function start(fromBar, roundsLeft) {
     var ctx = ensureAudio();
     if (!ctx) return;
     var bd = beatDur();
     if (fromBar == null) fromBar = 1;
+    if (!P.bars.length) P.bars = formBars();
+    P.passLen = P.bars.length * BEATS;
     var startIdxBar = 0;
     if (fromBar > 1) {
       startIdxBar = P.bars.indexOf(fromBar);
@@ -316,22 +332,55 @@
     P.countOn = countBeats > 0;
     P.on = true;
     P.lastBar = 0;
-    P.baseIdx = startIdxBar * BEATS;
+    P.roundShown = 0;
+    P.p0 = startIdxBar * BEATS;
+    var n = (roundsLeft == null) ? state.repeatCount : roundsLeft;
+    P.rounds = (n === 0) ? Infinity : n;
+    P.round = 0;
+    P.segStart = t0;
+    P.segFrom = P.p0;
+    P.segIdx = 0;
     // 이벤트 인덱스를 시작 지점으로
-    P.idx = 0;
-    while (P.idx < P.evs.length && P.evs[P.idx].b < P.baseIdx - 0.001) P.idx++;
+    while (P.segIdx < P.evs.length && P.evs[P.segIdx].b < P.p0 - 0.001) P.segIdx++;
 
     if (countBeats) {
       for (var i = 0; i < countBeats; i++) click(P.countStart + i * bd, i === 0);
     }
     // 메트로놈은 tick()에서 악기 소리와 같은 예고 범위(horizon) 안에서만 예약한다
     // → 멈추거나 빠르기를 바꿔도 옛 빠르기의 클릭이 뒤에 남지 않는다.
-    P.metroBeat = P.baseIdx;
-    P.stopAt = t0 + (P.bars.length * BEATS - P.baseIdx) * bd;
+    P.metroIdx = 0;
+    /* 전체 길이: 첫 회차는 시작 지점부터, 나머지 회차는 한 바퀴씩 */
+    P.endT = t0 + (P.passLen - P.p0) * bd +
+             (P.rounds === Infinity ? 0 : (P.rounds - 1) * P.passLen * bd);
+    P.stopAt = (P.rounds === Infinity) ? Infinity : P.endT;
     ui.playState(true);
+    ui.repeatLabel();
     if (P.timer) clearInterval(P.timer);
     P.timer = setInterval(tick, 40);
     tick();
+  }
+
+  /* 지금 오디오 시각이 몇 번째 회차인지(-1이면 예비 박) */
+  function roundAt(t) {
+    if (!P.on) return -1;
+    var bd = beatDur();
+    var el = t - P.startT;
+    if (el < 0) return -1;
+    var firstLen = (P.passLen - P.p0) * bd;
+    if (el < firstLen) return 0;
+    return 1 + Math.floor((el - firstLen) / (P.passLen * bd));
+  }
+
+  /* 지금 오디오 시각의 악보 위치(박, 한 바퀴 기준). 예비 박이면 -1 */
+  function passBeatAt(t) {
+    var bd = beatDur();
+    var k = roundAt(t);
+    if (k < 0) return -1;
+    var firstLen = (P.passLen - P.p0) * bd;
+    var local = (k === 0)
+      ? (t - P.startT)
+      : (t - P.startT - firstLen - (k - 1) * P.passLen * bd);
+    return (k === 0 ? P.p0 : 0) + local / bd;
   }
 
   function tick() {
@@ -339,32 +388,46 @@
     var ctx = A.ctx, now = ctx.currentTime;
     var horizon = now + 0.22;
     var bd = beatDur();
-    // 메트로놈: 예고 범위 안의 박만 지금 빠르기로 찍는다
-    if (state.metro) {
-      var totalBeats = P.bars.length * BEATS;
-      if (P.metroBeat == null) P.metroBeat = P.baseIdx;
-      while (P.metroBeat < totalBeats) {
-        var wt = P.startT + (P.metroBeat - P.baseIdx) * bd;
-        if (wt > horizon) break;
-        click(Math.max(wt, now + 0.005), P.metroBeat % BEATS === 0);
-        P.metroBeat++;
+    /* 회차 경계는 이음매 없이 넘어간다 — 예고 범위(horizon) 안에 다음 회차가
+       들어오면 곧바로 그 회차의 첫 음표·첫 박을 예약한다. */
+    for (var guard = 0; guard < 8; guard++) {
+      var roundEndT = P.segStart + (P.passLen - P.segFrom) * bd;
+      // 악기 소리
+      while (P.segIdx < P.evs.length) {
+        var e = P.evs[P.segIdx];
+        var when = P.segStart + (e.b - P.segFrom) * bd;
+        if (when > horizon) break;
+        var amp = liveGain(e.p);
+        if (amp > 0.005) voice(e.p, e.m, Math.max(when, now + 0.005), e.d * bd, amp);
+        P.segIdx++;
       }
+      // 메트로놈: 예고 범위 안의 박만 지금 빠르기로 찍는다
+      if (state.metro) {
+        while (P.segFrom + P.metroIdx < P.passLen) {
+          var wt = P.segStart + P.metroIdx * bd;
+          if (wt > horizon) break;
+          click(Math.max(wt, now + 0.005), (Math.round(P.segFrom) + P.metroIdx) % BEATS === 0);
+          P.metroIdx++;
+        }
+      }
+      if (roundEndT <= horizon && (P.rounds === Infinity || P.round + 1 < P.rounds)) {
+        P.round++;
+        P.segStart = roundEndT;
+        P.segFrom = 0;
+        P.segIdx = 0;
+        P.metroIdx = 0;
+        continue;
+      }
+      break;
     }
-    while (P.idx < P.evs.length) {
-      var e = P.evs[P.idx];
-      var when = P.startT + (e.b - P.baseIdx) * bd;
-      if (when > horizon) break;
-      var amp = liveGain(e.p);
-      if (amp > 0.005) voice(e.p, e.m, Math.max(when, now + 0.005), e.d * bd, amp);
-      P.idx++;
-    }
-    if (now > P.stopAt + 0.4) { stop(true); }
+    if (P.stopAt !== Infinity && now > P.stopAt + 0.4) { stop(true); }
   }
 
   function stop(ended) {
     if (!ended && P.on && P.lastBar) { P.resumeBar = P.lastBar; RESUME.bar = P.lastBar; }
     if (ended) { P.resumeBar = 1; RESUME.bar = 1; }
     P.on = false;
+    P.round = 0; P.segIdx = 0; P.metroIdx = 0; P.segFrom = 0; P.roundShown = 0;
     if (P.timer) { clearInterval(P.timer); P.timer = null; }
     killClicks();
     // 예약된 소리를 끊기 위해 파트 버스를 잠깐 닫는다
@@ -383,6 +446,7 @@
     ui.beats(-1, false);
     STAFF.prog = 0; staffDraw();
     ui.barInfo(P.lastBar || 1);
+    ui.repeatLabel();
   }
 
   var RESUME = { bar: 1 };
@@ -397,12 +461,11 @@
   /* 현재 재생 위치(마디) */
   function curBar() {
     if (!P.on || !A.ctx) return 0;
-    var bd = beatDur();
-    var beats = (A.ctx.currentTime - P.startT) / bd;
-    if (beats < 0) return P.bars[P.baseIdx / BEATS] || 1;
-    var bi = Math.floor(beats / BEATS) + (P.baseIdx / BEATS);
-    if (bi >= P.bars.length) return P.bars[P.bars.length - 1];
-    return P.bars[bi];
+    var pb = passBeatAt(A.ctx.currentTime);
+    if (pb < 0) return P.bars[0] || 1;
+    var bi = Math.floor(pb / BEATS);
+    if (bi >= P.bars.length) bi = P.bars.length - 1;
+    return P.bars[bi] || 1;
   }
 
 
@@ -515,6 +578,28 @@
       $('#playIcon').textContent = on ? '■' : '▶';
       b.setAttribute('aria-label', on ? '멈춤' : '재생');
     },
+    /* 전체 반복 버튼: 1회·2회·3회·계속, 재생 중에는 지금 몇 번째 회차인지 */
+    repeatLabel: function () {
+      var el = $('#repeatNum'), btn = $('#repeatBtn');
+      var n = state.repeatCount;
+      var txt, aria;
+      if (P.on) {
+        var rd = Math.max(1, P.round + 1);
+        if (n === 0) { txt = '🔁 계속 ' + rd + '회째'; aria = '전체 반복 계속, 지금 ' + rd + '회째'; }
+        else if (n === 1) { txt = '🔁 1회'; aria = '전체 반복 1회(한 번)'; }
+        else { txt = '🔁 ' + Math.min(rd, n) + '/' + n + '회'; aria = '전체 반복 ' + n + '회 중 ' + Math.min(rd, n) + '회째'; }
+      } else {
+        txt = n === 0 ? '🔁 계속' : '🔁 ' + n + '회';
+        aria = n === 0 ? '전체 반복 계속' : '전체 반복 ' + n + '회';
+      }
+      if (el) el.textContent = txt;
+      if (btn) {
+        btn.classList.toggle('is-on', n !== 1);
+        btn.setAttribute('aria-pressed', n !== 1 ? 'true' : 'false');
+        btn.setAttribute('aria-label', aria);
+        btn.title = aria;
+      }
+    },
     beats: function (n, acc) {
       $$('#beatRow i').forEach(function (el, i) {
         el.classList.toggle('on', i === n);
@@ -569,7 +654,7 @@
       ui.summary();
     },
     toggles: function () {
-      setTg('#repeatBtn', state.repeat);
+      ui.repeatLabel();
       setTg('#metroBtn', state.metro);
       setTg('#countBtn', state.countIn);
     }
@@ -627,27 +712,50 @@
   $$('#tempoRow .tempo').forEach(function (el) {
     el.addEventListener('click', function () {
       var next = parseFloat(el.dataset.tempo);
-      var wasOn = P.on, at = curBar();
+      var wasOn = P.on, at = curBar(), rd = P.round;
       state.tempo = next; ui.tempo(); persist();
       if (wasOn) {
         stop();
-        whenRunning(function () { buildEvents(); start(at || 1); });
+        whenRunning(function () {
+          buildEvents();
+          var remain = state.repeatCount === 0 ? 0 : Math.max(1, state.repeatCount - rd);
+          start(at || 1, remain);
+        });
       }
       closeSheet();
     });
   });
 
-  /* 토글 */
+  /* 전체 연습 반복 횟수: 1회 → 2회 → 3회 → 계속 → 1회 */
   $('#repeatBtn').addEventListener('click', function () {
-    state.repeat = !state.repeat; ui.toggles(); persist();
+    var order = [1, 2, 3, 0];
+    var i = order.indexOf(state.repeatCount);
+    state.repeatCount = order[(i + 1) % order.length];
+    persist();
     if (P.on) {
-      var at = curBar(); stop();
-      whenRunning(function () { buildEvents(); start(at || 1); });
+      var bd = beatDur();
+      P.rounds = state.repeatCount === 0 ? Infinity : state.repeatCount;
+      if (P.rounds === Infinity) {
+        P.stopAt = Infinity;
+      } else {
+        // 지금 회차를 포함해 남은 횟수로 다시 계산한다(이미 지난 회차는 세지 않음)
+        var remain = Math.max(1, P.rounds - P.round);
+        P.stopAt = P.segStart + (P.passLen - P.segFrom) * bd + (remain - 1) * P.passLen * bd;
+      }
+      P.endT = P.stopAt;
     }
+    ui.toggles();
   });
   $('#metroBtn').addEventListener('click', function () {
     state.metro = !state.metro; ui.toggles(); persist();
-    if (P.on) { var at = curBar(); stop(); whenRunning(function () { buildEvents(); start(at || 1); }); }
+    if (P.on) {
+      var at = curBar(), rd = P.round; stop();
+      whenRunning(function () {
+        buildEvents();
+        var remain = state.repeatCount === 0 ? 0 : Math.max(1, state.repeatCount - rd);
+        start(at || 1, remain);
+      });
+    }
   });
   $('#countBtn').addEventListener('click', function () {
     state.countIn = !state.countIn; ui.toggles(); persist();
@@ -774,10 +882,10 @@
   function raf() {
     if (P.on && A.ctx) {
       var bd = beatDur();
-      var rel = (A.ctx.currentTime - P.startT) / bd;   // 시작 기준 박
-      if (rel < 0) {
+      var now = A.ctx.currentTime;
+      if (now < P.startT) {
         // 예비 박
-        var countIdx = Math.floor((A.ctx.currentTime - P.countStart) / bd);
+        var countIdx = Math.floor((now - P.countStart) / bd);
         var cnt = 4 - Math.max(0, Math.min(3, countIdx));
         ui.beats(-1, false);
         $('#markTag').textContent = '예비';
@@ -785,14 +893,18 @@
         $('#barText').textContent = '예비 박 · ' + (P.bars[0] || 1) + '마디부터';
         if (countIdx >= 4) { $('#barText').textContent = fmtBar(P.bars[0] || 1); $('#barNum').textContent = P.bars[0] || 1; }
       } else {
-        var absBeats = rel + P.baseIdx;
-        var bi = Math.floor(absBeats / BEATS);
+        var pb = passBeatAt(now);              // 한 바퀴(66마디) 기준 박
+        if (pb < 0) pb = 0;
+        var bi = Math.floor(pb / BEATS);
         var bar = P.bars[Math.min(bi, P.bars.length - 1)] || 1;
-        var beat = Math.floor(absBeats % BEATS + 0.0001);
+        var beat = Math.floor(pb % BEATS + 0.0001);
+        var rd = Math.max(0, roundAt(now));
+        if (rd !== P.roundShown) { P.roundShown = rd; ui.repeatLabel(); }
         if (bar !== P.lastBar) { P.lastBar = bar; ui.barInfo(bar); }
         ui.beats(beat, beat === 0);
-        STAFF.prog = absBeats % BEATS;
-        $('#progFill').style.width = Math.min(100, (absBeats / Math.max(1, P.bars.length * BEATS)) * 100) + '%';
+        STAFF.prog = pb % BEATS;
+        $('#progFill').style.width =
+          Math.min(100, (pb / Math.max(1, P.passLen)) * 100) + '%';
         staffDraw();
       }
     }
@@ -820,6 +932,7 @@ window.__bogey = {
   state: state, A: A, P: P,
   start: start, stop: stop, buildEvents: buildEvents, formBars: formBars,
   beatDur: beatDur, targetGain: targetGain, curBar: curBar, markOf: markOf, pageOf: pageOf,
+  roundAt: roundAt, passBeatAt: passBeatAt, repeatLabel: ui.repeatLabel,
   voice: voice, applyMix: applyMix, INST: INST,
   openSheet: openSheet, closeSheet: closeSheet,
   /* 파트보(오선) 검수용 */

@@ -126,7 +126,7 @@ def main():
 
         pg.evaluate("() => window.__bogey.stop(true)")
         pg.wait_for_timeout(150)
-        pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = false; g.state.repeat = true;
+        pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = false; g.state.repeatCount = 1;
             document.querySelector('.part[data-part=\\"tpt1\\"]').click();
             g.state.tempo = 1; g.ui_tempo && g.ui_tempo();
             g.buildEvents(); g.start(1); }""")
@@ -152,6 +152,59 @@ def main():
         say("도돌이(18→3) 때 파트보도 3마디 단으로 되돌아감",
             ok and r["bar"] == 3 and r["sys"] == 1 and r["onIndex"] == 2, (r["bar"], r["sys"], r["onIndex"]))
         pg.evaluate("() => window.__bogey.stop(true)")
+
+        # ── 전체 연습 반복(회차): 1회차가 끝나면 이음매 없이 2회차 1마디로
+        print("\n== 전체 연습 반복(회차) ==")
+        pg.evaluate("""() => { const g = window.__bogey; g.stop(true); g.state.countIn = false;
+            g.state.tempo = 1; g.state.metro = false; g.state.repeatCount = 2;
+            g.buildEvents(); g.start(44); }""")
+        r = pg.evaluate("""() => ({ rounds: window.__bogey.P.rounds,
+            len: +(window.__bogey.P.stopAt - window.__bogey.P.startT).toFixed(2),
+            label: document.querySelector('#repeatNum').textContent.trim() })""")
+        say("2회 재생 = 1회차 1마디 + 2회차 66마디(67마디)",
+            r["rounds"] == 2 and abs(r["len"] - 67 * 4 * 60 / 112) < 0.2, r)
+        ok = wait_until("() => window.__bogey.roundAt(window.__bogey.A.ctx.currentTime) === 1", 7000)
+        pg.wait_for_timeout(320)
+        c = pg.evaluate("""() => ({ on: window.__bogey.P.on, bar: window.__bogey.curBar(),
+            label: document.querySelector('#repeatNum').textContent.trim(),
+            barText: document.querySelector('#barText').textContent }) """)
+        say("44마디 뒤 2회차 1마디로 이어짐(멈추지 않음)", ok and c["on"] and c["bar"] in (1, 2), c)
+        say("재생 중 버튼에 회차 표시(2/2회)", c["label"].endswith("2/2회"), c["label"])
+        c2 = pg.evaluate("() => ({ round: window.__bogey.roundAt(window.__bogey.A.ctx.currentTime), prog: document.querySelector('#progFill').style.width })")
+        say("2회차도 처음부터 다시 연주(악보 위치 1마디·진행률 초기화)",
+            c2["round"] == 1 and float(c2["prog"].rstrip('%')) < 15, c2)
+        pg.evaluate("() => window.__bogey.stop(true)")
+        r = pg.evaluate("() => ({ on: window.__bogey.P.on, label: document.querySelector('#repeatNum').textContent.trim() })")
+        say("멈추면 남은 회차도 바로 취소", (not r["on"]) and r["label"].endswith("2회"), r)
+        pg.screenshot(path="/workspace/work/bogey-practice-web/shots/score-rounds.png")
+
+        # 계속 모드 = 끝없이 반복
+        pg.evaluate("""() => { const g = window.__bogey; g.state.countIn = false;
+            g.state.repeatCount = 0; g.buildEvents(); g.start(44); }""")
+        r = pg.evaluate("""() => ({ inf: window.__bogey.P.rounds === Infinity,
+            stop: window.__bogey.P.stopAt === Infinity,
+            label: document.querySelector('#repeatNum').textContent.trim() })""")
+        say("계속 = 회차 제한 없음·끝 시각 없음", r["inf"] and r["stop"], r)
+        ok = wait_until("() => window.__bogey.roundAt(window.__bogey.A.ctx.currentTime) === 1", 7000)
+        pg.wait_for_timeout(320)
+        c = pg.evaluate("() => [window.__bogey.P.on, document.querySelector('#repeatNum').textContent.trim(), window.__bogey.curBar()]")
+        say("계속 모드도 1회차 뒤 2회차로 이어짐", ok and c[0] and c[1].endswith("2회째") and c[2] in (1, 2), c)
+        pg.evaluate("() => window.__bogey.stop(true)")
+        # 재생 중 1회로 바꾸면 지금 회차는 끝까지 연주하고 멈춘다
+        pg.evaluate("""() => { const g = window.__bogey; g.state.repeatCount = 0;
+            g.buildEvents(); g.start(44); }""")
+        wait_until("() => window.__bogey.roundAt(window.__bogey.A.ctx.currentTime) === 1", 7000)
+        pg.wait_for_timeout(300)
+        pg.click("#repeatBtn")            # 계속 → 1회
+        pg.wait_for_timeout(200)
+        r = pg.evaluate("""() => { const g = window.__bogey;
+            return { rc: g.state.repeatCount, rounds: g.P.rounds, on: g.P.on,
+                     label: document.querySelector('#repeatNum').textContent.trim(),
+                     stopIn: +(g.P.stopAt - g.A.ctx.currentTime).toFixed(1) }; }""")
+        say("재생 중 1회로 바꾸면 지금 회차를 끝까지 하고 멈춤(즉시 끊기지 않음)",
+            r["rc"] == 1 and r["rounds"] == 1 and r["on"] and 120 < r["stopIn"] < 145, r)
+        pg.evaluate("() => window.__bogey.stop(true)")
+        pg.evaluate("() => { const g = window.__bogey; g.state.repeatCount = 1; g.repeatLabel(); }")
 
         say("콘솔 오류 없음", not errs, errs[:3])
 
