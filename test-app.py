@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""보기 대령 행진곡 파트 연습 앱 — 레이아웃·기능 검수.
+
+320/360/390px × 보통/125% 글꼴에서 표지·연습 첫 화면이 스크롤 없이 한눈에 들어오는지,
+넘침·잘림·콘솔 오류가 없는지, 그리고 파트/모드/빠르기/점프/반복/음량이 실제 소리에
+반영되는지(파트 버스 분석기 RMS)를 확인한다.
+"""
+import os, sys, json
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "shots")
+BASE = "http://127.0.0.1:8813/index.html"
+CHROME = "/workspace/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"
+SIZES = [(320, 660), (360, 760), (390, 844)]
+SCALES = [(1.0, "normal"), (1.25, "big")]
+
+OVERFLOW_JS = """
+() => {
+  const bad = [];
+  const vw = window.innerWidth;
+  document.querySelectorAll('body *').forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    if (el.closest('[hidden]')) return;
+    const cs = getComputedStyle(el);
+    if (cs.position === 'fixed') return;
+    if (r.right > vw + 1.5 || r.left < -1.5) {
+      if (cs.overflowX !== 'hidden' && cs.overflowX !== 'clip')
+        bad.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
+    }
+  });
+  return { vw, scrollW: document.documentElement.scrollWidth, bad: bad.slice(0, 6) };
+}
+"""
+
+CLIP_JS = """
+() => {
+  const bad = [];
+  const sels = '.part, .mode, .jump, .tempo, .tg, .tab, .now-bar, .mark-tag, .now-part, .cover-title, .start-btn, .cover-hint, .pg-btn, .pg-text, .mix-name';
+  document.querySelectorAll(sels).forEach(el => {
+    if (el.closest('[hidden]')) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    if (el.scrollWidth > el.clientWidth + 2) bad.push((el.className || el.id) + ' ' + el.scrollWidth + '>' + el.clientWidth + ' [' + el.textContent.trim().slice(0, 16) + ']');
+    if (el.scrollHeight > el.clientHeight + 2 && cs.overflow === 'hidden') bad.push((el.className || el.id) + ' h' + el.scrollHeight + '>' + el.clientHeight);
+  });
+  return bad.slice(0, 8);
+}
+"""
+
+COVER_JS = """
+() => {
+  const vh = window.innerHeight, vw = window.innerWidth;
+  const sels = ['.mascot', '.cover-title', '.start-btn', '.cover-hint'];
+  return { vh, vw, items: sels.map(s => {
+    const el = document.querySelector(s);
+    if (!el) return { s, missing: true };
+    const r = el.getBoundingClientRect();
+    return { s, top: Math.round(r.top), bottom: Math.round(r.bottom), right: Math.round(r.right), visible: r.width > 0 };
+  }) };
+}
+"""
+
+FIRST_JS = """
+() => {
+  const sels = ['#partRow', '#modeRow', '.now-card', '.transport', '#tempoRow'];
+  const vh = window.innerHeight;
+  return { vh, scrollY: Math.round(window.scrollY), items: sels.map(s => {
+    const el = document.querySelector(s);
+    if (!el) return { s, missing: true };
+    const r = el.getBoundingClientRect();
+    return { s, top: Math.round(r.top), bottom: Math.round(r.bottom), visible: r.width > 0 };
+  }) };
+}
+"""
+
+fails, notes = [], []
+
+def goto(pg, url, wait="load"):
+    """이 환경의 headless shell은 새 페이지 첫 이동을 가끔 ERR_ABORTED로 끊는다 → 재시도."""
+    last = None
+    for i in range(4):
+        try:
+            return pg.goto(url, wait_until=wait, timeout=15000)
+        except Exception as e:
+            last = e
+            try: pg.goto("about:blank", timeout=5000)
+            except Exception: pass
+            pg.wait_for_timeout(250)
+    raise last
+
+def say(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + ((" | " + str(detail)) if detail else ""))
+    if not cond:
+        fails.append(name)
+
+def check(pg, tag):
+    ov = pg.evaluate(OVERFLOW_JS)
+    clip = pg.evaluate(CLIP_JS)
+    say(f"{tag} 가로 넘침 없음", not ov["bad"], ov["bad"])
+    say(f"{tag} 글자 잘림 없음", not clip, clip)
+    return not ov["bad"] and not clip
+
+def layout(b):
+    errors = []
+    os.makedirs(OUT, exist_ok=True)
+    for (w, h) in SIZES:
+        for scale, sname in SCALES:
+            tag = f"{w}-{sname}"
+            print(f"\n== {tag} ==")
+            ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, locale="ko-KR")
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e, t=tag: errors.append(f"{t} pageerror {e}"))
+            pg.on("console", lambda m, t=tag: errors.append(f"{t} console {m.text}") if m.type == "error" else None)
+            goto(pg, BASE)
+            if scale != 1.0:
+                pg.add_style_tag(content="html{font-size:125% !important}")
+            pg.wait_for_timeout(450)
+            cv = pg.evaluate(COVER_JS)
+            for it in cv["items"]:
+                if it.get("missing") or not it["visible"]:
+                    fails.append(f"{tag} cover missing {it['s']}")
+                elif it["bottom"] > cv["vh"] + 1 or it["right"] > cv["vw"] + 1:
+                    fails.append(f"{tag} cover below fold {it['s']} {it['bottom']}>{cv['vh']}")
+            check(pg, tag + " cover")
+            pg.screenshot(path=f"{OUT}/{tag}-0-cover.png")
+            # 본문 진입
+            pg.click("#startBtn")
+            pg.wait_for_timeout(700)
+            say(f"{tag} 본문 표시", not pg.evaluate("()=>document.querySelector('#app').hidden"))
+            first = pg.evaluate(FIRST_JS)
+            for it in first["items"]:
+                if it.get("missing") or not it["visible"]:
+                    fails.append(f"{tag} practice missing {it['s']}")
+                elif it["bottom"] > first["vh"] + 1:
+                    fails.append(f"{tag} practice below fold {it['s']} {it['bottom']}>{first['vh']}")
+            say(f"{tag} 연습 화면 스크롤 없음", abs(first["scrollY"]) == 0, first["scrollY"])
+            check(pg, tag + " practice")
+            pg.screenshot(path=f"{OUT}/{tag}-1-practice.png")
+            # 나머지 탭
+            pg.click(".tab[data-tab='mix']"); pg.wait_for_timeout(250)
+            check(pg, tag + " mix")
+            pg.screenshot(path=f"{OUT}/{tag}-2-mix.png")
+            pg.click(".tab[data-tab='score']"); pg.wait_for_timeout(500)
+            check(pg, tag + " score")
+            pg.screenshot(path=f"{OUT}/{tag}-3-score.png")
+            pg.click(".tab[data-tab='practice']"); pg.wait_for_timeout(200)
+            ctx.close()
+    say("콘솔·페이지 오류 0건", not errors, errors[:6])
+    return errors
+
+def funcs(b):
+    print("\n== 기능·소리 ==")
+    ctx = b.new_context(viewport={"width": 360, "height": 760}, locale="ko-KR",
+                        permissions=[])
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    goto(pg, BASE)
+    pg.click("#startBtn")
+    pg.wait_for_timeout(400)
+
+    form = pg.evaluate("""() => ({
+      rep: window.__bogey.formBars().length,
+      single: (window.__bogey.state.repeat = false, window.__bogey.formBars().length),
+      back: (window.__bogey.state.repeat = true, window.__bogey.formBars()[0])
+    })""")
+    say("반복 켜면 66마디(도돌이 포함)", form["rep"] == 66, form["rep"])
+    say("반복 끄면 44마디", form["single"] == 44, form["single"])
+
+    bd = pg.evaluate("() => [window.__bogey.beatDur(), window.__bogey.beatDur()]")
+    pg.click(".tempo[data-tempo='0.75']"); pg.wait_for_timeout(80)
+    bd75 = pg.evaluate("() => window.__bogey.beatDur()")
+    pg.click(".tempo[data-tempo='0.85']"); pg.wait_for_timeout(80)
+    bd85 = pg.evaluate("() => window.__bogey.beatDur()")
+    pg.click(".tempo[data-tempo='1']"); pg.wait_for_timeout(80)
+    bd100 = pg.evaluate("() => window.__bogey.beatDur()")
+    say("0.75x 박 길이 = 60/84", abs(bd75 - 60 / 84) < 1e-6, round(bd75, 4))
+    say("0.85x 박 길이 = 60/95.2", abs(bd85 - 60 / 95.2) < 1e-4, round(bd85, 4))
+    say("1.0x 박 길이 = 60/112", abs(bd100 - 60 / 112) < 1e-6, round(bd100, 4))
+
+    # 각 파트 버스에 분석기 연결
+    pg.evaluate("""() => { window.__an = {}; ['tpt1','tpt2','euph1','euph2','tbn','tuba'].forEach(p => window.__an[p] = window.__bogey.tap(p)); }""")
+
+    def measure(setup_js, ms=1400):
+        pg.evaluate(setup_js)
+        pg.wait_for_timeout(120)
+        pg.evaluate("() => { window.__bogey.stop(); }")
+        pg.wait_for_timeout(120)
+        pg.evaluate("() => { window.__bogey.state.countIn = false; window.__bogey.buildEvents(); window.__bogey.start(3); }")
+        pg.wait_for_timeout(ms)
+        vals = pg.evaluate("""async () => {
+          const out = {};
+          for (const k in window.__an) { out[k] = +(await window.__bogey.peakRMS(window.__an[k], 260)).toFixed(5); }
+          return out;
+        }""")
+        pg.evaluate("() => window.__bogey.stop()")
+        pg.wait_for_timeout(150)
+        return vals
+
+    # 1) 전체 합주
+    v = measure("""() => { window.__bogey.state.mode='all'; window.__bogey.state.part='tpt1';
+      Object.keys(window.__bogey.state.mute).forEach(k=>{window.__bogey.state.mute[k]=false;window.__bogey.state.solo[k]=false;});
+      window.__bogey.state.vols={tpt1:.85,tpt2:.85,euph1:.85,euph2:.85,tbn:.85,tuba:.85}; }""")
+    print("   all:", {k: round(x, 4) for k, x in v.items()})
+    say("전체 합주: 6파트 모두 소리", all(x > 0.002 for x in v.values()), v)
+
+    # 2) 내 파트만
+    v = measure("""() => { window.__bogey.state.mode='mine'; window.__bogey.state.part='euph1'; }""")
+    print("   mine(euph1):", {k: round(x, 4) for k, x in v.items()})
+    say("내 파트만: 유포늄1만 소리", v["euph1"] > 0.002 and all(v[k] < 0.0005 for k in v if k != "euph1"), v)
+
+    # 3) 내 파트 빼고
+    v = measure("""() => { window.__bogey.state.mode='minus'; window.__bogey.state.part='tpt1'; }""")
+    print("   minus(tpt1):", {k: round(x, 4) for k, x in v.items()})
+    say("내 파트 빼고: 트럼펫1 무음, 나머지 5파트 소리",
+        v["tpt1"] < 0.0005 and sum(1 for k in v if k != "tpt1" and v[k] > 0.002) >= 5, v)
+
+    # 4) 점프 (B = 20마디)
+    pg.evaluate("""() => { window.__bogey.state.mode='all';
+      document.querySelector('.jump[data-label="B"]').click(); }""")
+    pg.wait_for_timeout(500)
+    st = pg.evaluate("() => ({ on: window.__bogey.P.on, bar: window.__bogey.curBar(), text: document.querySelector('#barText').textContent })")
+    say("B(20마디) 점프 재생", st["on"] and 20 <= (st["bar"] or 0) <= 22, st)
+    pg.evaluate("() => window.__bogey.stop()")
+
+    # 5) 재생 중 표시(마디·박)
+    pg.click("#playBtn"); pg.wait_for_timeout(1500)
+    live = pg.evaluate("""() => ({
+      on: window.__bogey.P.on,
+      bar: document.querySelector('#barText').textContent,
+      mark: document.querySelector('#markTag').textContent,
+      lit: document.querySelectorAll('#beatRow i.on').length,
+      icon: document.querySelector('#playIcon').textContent
+    })""")
+    say("재생 중 마디·박 표시", live["on"] and live["lit"] == 1 and live["icon"] == "■", live)
+    pg.screenshot(path=f"{OUT}/func-playing.png")
+    pg.click("#playBtn"); pg.wait_for_timeout(300)
+    say("멈춤 동작", not pg.evaluate("() => window.__bogey.P.on"))
+
+    # 6) 총보 쪽 넘김
+    pg.click(".tab[data-tab='score']"); pg.wait_for_timeout(350)
+    pg.click("#nextPg"); pg.wait_for_timeout(300)
+    pgv = pg.evaluate("() => ({ t: document.querySelector('#pgText').textContent, src: document.querySelector('#scoreImg').getAttribute('src') })")
+    say("총보 다음쪽", pgv["t"].startswith("2 /") and "page-2" in pgv["src"], pgv)
+    pg.screenshot(path=f"{OUT}/func-score-2.png")
+    say("기능 콘솔 오류 0건", not errs, errs[:5])
+    ctx.close()
+
+def run():
+    import serve_bogey
+    serve_bogey.start(8813)
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=CHROME, args=[
+            "--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
+        layout(b)
+        funcs(b)
+        b.close()
+    print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
+    return 1 if fails else 0
+
+if __name__ == "__main__":
+    sys.exit(run())
