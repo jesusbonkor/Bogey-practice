@@ -1907,6 +1907,122 @@ def v18_settings(b):
         ctx.close()
 
 
+
+
+# ── 셋잇단 '3' (v19) ──
+V19_TRIP_JS = r"""
+() => {
+  const svg = document.querySelector('#staffTrack svg');
+  if (!svg) return {err: 'no-svg'};
+  const geo = window.__bogey.staff.geo, sp = geo.sp;
+  const B = el => { const r = el.getBBox(); return {x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y + r.height}; };
+  const ovl = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 &&
+                        Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
+  const gapY = (a, b) => Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1);   // 양수면 위아래로 떨어짐
+  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no'];
+  const others = [];
+  SELS.forEach(s => svg.querySelectorAll(s).forEach(el => others.push({k: s, b: B(el)})));
+
+  const trips = [...svg.querySelectorAll('.trip')];
+  const hits = [], clipped = [], sysOut = [];
+  let minGap = 1e9, minH = 1e9, minW = 1e9, minGapAt = null, fontBad = [];
+  const vb = svg.viewBox.baseVal;
+  trips.forEach(grp => {
+    const txt = grp.querySelector('text');
+    if (!txt) { hits.push({why: 'no-text'}); return; }
+    const bt = B(txt);
+    const paths = [...grp.querySelectorAll('path')].map(B);
+    const sys = grp.closest('.sys');
+    const bars = sys.dataset.bars.split('-').map(Number);
+    const gb = geo.bars.find(q => q.bar === bars[0]);
+    const sysTop = gb ? gb.sys * geo.sysH : null;   // 그 단이 차지하는 칸의 위쪽 끝
+    if (txt.textContent !== '3') hits.push({bar: bars[0], why: 'not-3'});
+    if (txt.getAttribute('text-anchor') !== 'middle') hits.push({bar: bars[0], why: 'anchor'});
+    if (+txt.getAttribute('font-weight') < 600) fontBad.push({bar: bars[0], w: txt.getAttribute('font-weight')});
+    if (txt.getAttribute('font-style') !== 'italic') fontBad.push({bar: bars[0], style: txt.getAttribute('font-style')});
+    const fs = parseFloat(txt.getAttribute('font-size'));
+    if (Math.abs(fs - sp * 1.55) > 0.3) fontBad.push({bar: bars[0], fs: +fs.toFixed(2), want: +(sp * 1.55).toFixed(2)});
+    minH = Math.min(minH, bt.y1 - bt.y0);
+    minW = Math.min(minW, bt.x1 - bt.x0);
+    others.forEach(o => { if (ovl(bt, o.b)) hits.push({bar: bars[0], k: o.k, kind: 'text'}); });
+    paths.forEach(p => others.forEach(o => { if (ovl(p, o.b)) hits.push({bar: bars[0], k: o.k, kind: 'path'}); }));
+    paths.forEach(p => { if (ovl(p, bt)) hits.push({bar: bars[0], why: 'bracket-through-3'}); });
+    // 빔·기둥과는 위아래로 떨어져 있어야 한다(겹침이 아니라 '틈'으로 잰다)
+    others.forEach(o => {
+      if (!ovl({x0: bt.x0, x1: bt.x1, y0: bt.y0, y1: bt.y1}, {x0: o.b.x0, x1: o.b.x1, y0: o.b.y0, y1: o.b.y1})) {
+        const dx = Math.max(bt.x0, o.b.x0) - Math.min(bt.x1, o.b.x1);
+        if (dx < 0 && (o.k === '.beam' || o.k === '.stem')) {
+          const gp = gapY(bt, o.b) / sp;
+          if (Math.abs(gp) < minGap) { minGap = Math.abs(gp); minGapAt = {bar: bars[0], k: o.k, sp: +gp.toFixed(2)}; }
+        }
+      }
+    });
+    if (bt.y0 < 0 || bt.y1 > vb.height) clipped.push({bar: bars[0], y: [+bt.y0.toFixed(1), +bt.y1.toFixed(1)]});
+    if (sysTop !== null && (bt.y0 < sysTop - 0.5 || bt.y1 > sysTop + geo.sysH + 0.5))
+      sysOut.push({bar: bars[0], y0: +bt.y0.toFixed(1), sysTop: +sysTop.toFixed(1)});
+  });
+
+  // 데이터: 이 파트에 셋잇단 묶음이 몇 개인가(같은 박 안의 trip 음표 묶음)
+  const part = window.__bogey.scoreData.parts[window.__bogey.state.part];
+  const runs = [];
+  (part ? part.bars : []).forEach((bar, bi) => {
+    const evs = bar.filter(e => e[0] === 0 && e[7]);
+    let i = 0;
+    while (i < evs.length) {
+      let j = i;
+      while (j + 1 < evs.length && Math.floor(evs[j + 1][1] / 4) === Math.floor(evs[i][1] / 4)) j++;
+      if (j - i + 1 >= 2) runs.push({bar: bi + 1, n: j - i + 1});
+      i = j + 1;
+    }
+  });
+  const beats = window.__bogey.scoreData.parts[window.__bogey.state.part];
+  return {part: window.__bogey.state.part, sp: +sp.toFixed(2), vbH: +vb.height.toFixed(1),
+          trips: trips.length, runs: runs.length, runBars: runs.map(r => r.bar),
+          runSizes: runs.map(r => r.n), hits: hits.length, hs: hits.slice(0, 8),
+          clipped: clipped.length, cs: clipped.slice(0, 4), sysOut: sysOut.length, so: sysOut.slice(0, 4),
+          fontBad: fontBad.length, fb: fontBad.slice(0, 4),
+          minHSp: minH === 1e9 ? null : +(minH / sp).toFixed(2), minWSp: minW === 1e9 ? null : +(minW / sp).toFixed(2),
+          minGapSp: minGap === 1e9 ? null : +minGap.toFixed(2), minGapAt: minGapAt};
+}
+"""
+def v19(b):
+    """v19: 셋잇단 '3' — 6파트 44마디의 모든 셋잇단이 기둥·빔·음표·덧줄·마디줄과
+    하나도 겹치지 않고, 오선 단 위아래로 잘리지 않으며, 굵은 기울임 '3'으로 또렷한가."""
+    print("\n== v19 셋잇단 '3' (20·24·26마디) ==")
+    plan = [(360, 760, PARTS, "세로 360×760"),
+            (500, 235, ["euph1", "tbn", "tuba", "tpt1"], "가로 500×235"),
+            (385, 162, ["euph1", "tbn", "tuba", "tpt1"], "가로 385×162")]
+    for w, h, parts, tag in plan:
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2,
+                            locale="ko-KR", is_mobile=(w < 400), has_touch=True)
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(650)
+        tot = 0
+        for pid in parts:
+            pick_part(pg, pid, 400)
+            d = pg.evaluate(V19_TRIP_JS)
+            tot += d["trips"]
+            print("   ", tag, pid, d)
+            say(f"{tag} {pid}: 셋잇단 묶음 {d['runs']}개가 모두 '3'으로 그려짐(그림 {d['trips']}개)",
+                d["trips"] == d["runs"], (d["runBars"], d["runSizes"]))
+            say(f"{tag} {pid}: '3'이 기둥·빔·음표·덧줄·마디줄·쉼표·점·임시표와 겹침 0",
+                d["hits"] == 0, d["hs"])
+            say(f"{tag} {pid}: 괄호가 '3'을 가로지르지 않음", not any(x.get("why") == "bracket-through-3" for x in d["hs"]), d["hs"])
+            say(f"{tag} {pid}: '3'이 단 위아래로 잘리지 않음", d["clipped"] == 0 and d["sysOut"] == 0, (d["cs"], d["so"]))
+            say(f"{tag} {pid}: '3'은 굵은 기울임 글씨(크기 1.55칸)", d["fontBad"] == 0, d["fb"])
+            if d["trips"]:
+                say(f"{tag} {pid}: '3' 글자 크기 {d['minWSp']}×{d['minHSp']}칸 (0.4×0.8칸 이상)",
+                    d["minWSp"] >= 0.4 and d["minHSp"] >= 0.8, (d["minWSp"], d["minHSp"]))
+        say(f"{tag}: 셋잇단 검사가 실제로 돌았음(모두 {tot}개)", tot >= (3 if w == 360 else 9), tot)
+        say(f"{tag}: 셋잇단 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -1927,6 +2043,7 @@ def run():
         v17(b)
         v18(b)
         v18_settings(b)
+        v19(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0

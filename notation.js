@@ -106,6 +106,53 @@
       (cls ? ' class="' + cls + '"' : '') + '><path d="' + d + '"/></g>';
   }
 
+  /* 셋잇단 '3'·괄호가 오선 위로 뻗는 범위 — 오선 칸 단위(위는 음수).
+     drawBar 의 셋잇단 자리 계산과 같은 규칙으로 잰다. 이만큼을 barInk 가 미리 비워 두지
+     않으면 낮은 가로 화면(385×162)에서 단 위 '3' 이 잘린다. */
+  var TRIP_TEXT_H = 1.55 * 0.96;   // '3' 글자 높이(dominant-baseline central 실측 비율)
+  function tripInk(bar) {
+    var top = 1e9;
+    var evs = (bar || []).filter(function (e) { return e[0] === 0 && e[7]; });
+    var i = 0;
+    while (i < evs.length) {
+      var j = i;
+      while (j + 1 < evs.length &&
+             Math.floor(evs[j + 1][1] / 4) === Math.floor(evs[i][1] / 4)) j++;
+      var run = evs.slice(i, j + 1);
+      i = j + 1;
+      if (run.length < 2) continue;
+      var pMin = 1e9, sum = 0, beamed = true;
+      run.forEach(function (e) {
+        var p = 2 - e[3] / 2;
+        if (p < pMin) pMin = p;
+        sum += e[3];
+        if (!(e[2] >= 1 && e[2] <= 3)) beamed = false;   // 빔으로 묶이는 음가인가
+      });
+      /* 셋잇단 표시는 악보 위쪽에 단다(인쇄본과 같다). 그 위쪽 잉크의 맨 윗끝을 잡는다. */
+      var inkTop = pMin - 0.42;                          // 음표 머리 윗면
+      if (beamed) {
+        // 기둥이 위로 서면 빔이 음표 위에 있다 — 기둥 3.55 + 빔 두께 0.46 (+ 기울면 그만큼)
+        if (sum / run.length < 0) {
+          var rise = Math.abs(run[run.length - 1][3] - run[0][3]) / 2;   // 첫 음 → 끝 음 높이차(칸)
+          inkTop = Math.min(inkTop, pMin - 3.55 - 0.46 - (rise >= 0.4 ? 0.6 : 0));
+        }
+      } else {
+        run.forEach(function (e) {
+          if (e[3] < 0) inkTop = Math.min(inkTop, pMin - 3.6);        // 위로 선 기둥·깃발
+          else {
+            var art = e[5] || 0;
+            if (art & 1) inkTop = Math.min(inkTop, pMin - 1.21);       // 스타카토·악센트는 머리 위
+            if (art & 2) inkTop = Math.min(inkTop, pMin - 1.62);
+          }
+        });
+      }
+      // 괄호 줄·'3' 가운데 — 잉크에서 1.2칸, 오선 위쪽으로는 0.9칸보다 더 올리지 않는다
+      var yl = Math.min(inkTop - 1.2, -0.9);
+      top = Math.min(top, yl - TRIP_TEXT_H / 2 - 0.1);
+    }
+    return { top: top, bot: -1e9 };
+  }
+
   /* 한 마디가 오선 위·아래로 뻗는 잉크 범위 — 오선 칸 단위, staffTop 기준(위는 음수).
      기둥·깃발·악센트·셈여림까지 실제로 어디까지 그려지는지를 음높이에서 바로 계산한다.
      예전에는 "위 3.75칸 · 아래 2.5칸"으로 늘 같게 잡았는데, 낮은 음(-7단)의 악센트나
@@ -129,6 +176,9 @@
       if (t < top) top = t;
       if (b > bot) bot = b;
     }
+    var ti = tripInk(bar);
+    if (ti.top < top) top = ti.top;                              // 셋잇단 '3'·괄호
+    if (ti.bot > bot) bot = ti.bot;
     if (opt.mark) top = Math.min(top, -3.2);                     // 리허설 마크
     if (opt.ending) top = Math.min(top, -3.1);                   // 1·2번 괄호
     if (opt.dyn) bot = Math.max(bot, 4 + 2.6);                   // 셈여림 글자(ff·mf)
@@ -405,6 +455,78 @@
       '" stroke="currentColor" stroke-width="' + Math.max(0.8, sp * 0.095).toFixed(2) + '"/>';
   }
 
+  /* ─────────── 셋잇단 '3' ───────────
+     인쇄본(원보)과 같은 자리 — 셋잇단 묶음의 **위쪽**에 괄호를 두고 가운데를 끊어 '3'을 넣는다.
+     · 빔이 아래에 있으면(기둥 아래) 음표 머리 위, 빔이 위에 있으면 빔 위 — 어느 쪽이든
+       실제 잉크(머리·기둥·빔·스타카토·악센트)의 맨 윗끝에서 떨어뜨려 그린다.
+     · 괄호는 '3' 자리에서 끊긴 두 토막(ㄱ·ㄴ)이라 선이 '3'을 가로지르지 않는다. */
+  function tripletMarks(merged, sp, staffTop) {
+    var html = [];
+    var F = sp * 1.55;            // '3' 글자 크기
+    var TH = F * 0.48;            // 글자 반높이 (dominant-baseline central 실측)
+    var TW = F * 0.30;            // 글자 반폭
+    var LW = Math.max(0.8, sp * 0.09);
+    var SDX = sp * 0.506;         // 기둥 x (NH_RX·0.92)
+
+    function tripText(x, cy) {
+      return '<text class="tnum" x="' + n1(x) + '" y="' + n1(cy) + '" text-anchor="middle"' +
+        ' dominant-baseline="central" font-size="' + n1(F) + '" font-weight="700" font-style="italic"' +
+        ' font-family="Georgia,Times,New Roman,serif">3</text>';
+    }
+    function beamYAt(B, px) { return B.c + B.slope * (px - B.xA); }
+
+    var i = 0;
+    while (i < merged.length) {
+      if (!merged[i].trip) { i++; continue; }
+      var j = i;
+      while (j + 1 < merged.length && merged[j + 1].trip &&
+             Math.floor(merged[j + 1].t / 4) === Math.floor(merged[i].t / 4)) j++;
+      var run = merged.slice(i, j + 1);
+      i = j + 1;
+      if (run.length < 2) continue;
+
+      var xs = run.map(function (m) { return m.x; });
+      var xL = Math.min.apply(null, xs), xR = Math.max.apply(null, xs);
+      var xm = (xL + xR) / 2;
+
+      /* 세 음이 정말 같은 빔 하나에 묶였는가 */
+      var g = run[0].group, oneBeam = !!(g && g.beam);
+      for (var q = 1; q < run.length; q++) if (run[q].group !== g) oneBeam = false;
+
+      /* 이 묶음 위쪽 잉크의 맨 윗끝 */
+      var inkTop = 1e9;
+      run.forEach(function (m) {
+        var down = m.group ? (m.group.dir < 0) : m.stemDown;
+        var t = m.y - sp * 0.42;                                  // 음표 머리 윗면
+        if (m.d < 16 && !down) t = Math.min(t, m.y - sp * 3.6);    // 위로 선 기둥·깃발
+        if (down) {                                               // 스타카토·악센트는 기둥 반대(위)
+          if (m.art & 1) t = Math.min(t, m.y - sp * 1.21);
+          if (m.art & 2) t = Math.min(t, m.y - sp * 1.62);
+        }
+        if (oneBeam && g.beam.dir > 0) {                          // 빔이 음표 위에 있으면 빔 윗변
+          var B = g.beam, bw = sp * 0.06;
+          t = Math.min(t, Math.min(beamYAt(B, B.xA - bw), beamYAt(B, B.xB + bw)) - B.th);
+        }
+        if (t < inkTop) inkTop = t;
+      });
+
+      /* 괄호 줄·'3' 가운데 — 이 묶음 위쪽 잉크에서 1.2칸 위,
+         오선 위로는 0.9칸보다 더 올리지 않는다(오선 줄을 덜 가로지르게) */
+      var yLine = Math.min(inkTop - sp * 1.2, staffTop - sp * 0.9);
+      var tick = sp * 0.5, gapT = TW + sp * 0.42;
+      var x0 = xL - sp * 0.45, x1 = xR + sp * 0.45;
+      var xLp = Math.min(xm - gapT, x0 + sp * 0.2), xRp = Math.max(xm + gapT, x1 - sp * 0.2);
+      var ty = yLine + tick;                                      // 괄호 끝은 아래(음표 쪽)로
+      html.push('<g class="trip">' +
+        '<path d="M' + n1(x0) + ' ' + n1(ty) + ' L' + n1(x0) + ' ' + n1(yLine) + ' L' + n1(xLp) + ' ' + n1(yLine) +
+        '" fill="none" stroke="currentColor" stroke-width="' + LW.toFixed(2) + '" stroke-linecap="round"/>' +
+        '<path d="M' + n1(xRp) + ' ' + n1(yLine) + ' L' + n1(x1) + ' ' + n1(yLine) + ' L' + n1(x1) + ' ' + n1(ty) +
+        '" fill="none" stroke="currentColor" stroke-width="' + LW.toFixed(2) + '" stroke-linecap="round"/>' +
+        tripText(xm, yLine) + '</g>');
+    }
+    return html.join('');
+  }
+
   /* 한 마디: 쉼표·음표·빔·붙임줄 + 재생선용 위치표(map) */
   function drawBar(bar, info, sp, geo) {
     var out = [];
@@ -632,6 +754,8 @@
         c = (dir < 0) ? Math.max(c, need) : Math.min(c, need);
       });
       function yOnBeam(px) { return c + slope * (px - xA); }
+      // 셋잇단 '3' 자리를 잡을 때 같은 빔 선이 필요하다 → 묶음에 기하를 남긴다
+      g.beam = { dir: dir, xA: xA, xB: xB, slope: slope, c: c, th: beamTh };
       // 모든 기둥을 빔 선에 정확히 잇는다
       items.forEach(function (m) {
         var sx = sxOf(m);
@@ -669,33 +793,8 @@
       }
     });
 
-    // ── 셋잇단 괄호 + '3'
-    (function () {
-      var i = 0;
-      while (i < merged.length) {
-        if (!merged[i].trip) { i++; continue; }
-        var j = i;
-        while (j + 1 < merged.length && merged[j + 1].trip &&
-               Math.floor(merged[j + 1].t / 4) === Math.floor(merged[i].t / 4)) j++;
-        var run = merged.slice(i, j + 1);
-        if (run.length >= 2) {
-          var g = run[0].group;
-          var up = g ? (g.dir > 0) : !run[0].stemDown;
-          var xs = run.map(function (m) { return m.x; });
-          var xa = Math.min.apply(null, xs) - sp * 0.42, xb = Math.max.apply(null, xs) + sp * 0.42;
-          var yTop = 1e9, yBot = -1e9;
-          run.forEach(function (m) { yTop = Math.min(yTop, m.y); yBot = Math.max(yBot, m.y); });
-          var by = up ? yTop - sp * 2.35 : yBot + sp * 2.35;
-          var tick = sp * 0.5;
-          out.push('<g class="trip"><path d="M' + n1(xa) + ' ' + n1(by + (up ? tick : -tick)) + ' L' + n1(xa) + ' ' + n1(by) +
-            ' L' + n1(xb) + ' ' + n1(by) + ' L' + n1(xb) + ' ' + n1(by + (up ? tick : -tick)) +
-            '" fill="none" stroke="currentColor" stroke-width="' + Math.max(0.8, sp * 0.09).toFixed(2) + '"/>' +
-            '<text x="' + n1((xa + xb) / 2) + '" y="' + n1(by + (up ? -sp * 0.42 : sp * 1.2)) +
-            '" text-anchor="middle" font-size="' + n1(sp * 1.7) + '" font-style="italic">3</text></g>');
-        }
-        i = j + 1;
-      }
-    })();
+    // ── 셋잇단 괄호 + '3'  (v19: 기둥·빔·머리 실제 잉크의 바깥에 그린다 — tripletMarks 참고)
+    out.push(tripletMarks(merged, sp, info.staffTop));
 
     return { svg: out.join(''), map: map };
   }
