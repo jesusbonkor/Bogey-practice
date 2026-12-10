@@ -28,7 +28,7 @@ JS = r"""
   }
   const ov = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 &&
                         Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
-  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no'];
+  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no', '.marc', '.stac', '.tie'];
   const others = [];
   SELS.forEach(s => svg.querySelectorAll(s).forEach(el => others.push({k: s, b: B(el)})));
   const nhsAll = [...svg.querySelectorAll('.nh')].map(el => ({el, b: B(el)}));

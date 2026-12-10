@@ -1919,7 +1919,7 @@ V19_TRIP_JS = r"""
   const ovl = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 &&
                         Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
   const gapY = (a, b) => Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1);   // 양수면 위아래로 떨어짐
-  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no'];
+  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no', '.marc', '.stac', '.tie'];
   const others = [];
   SELS.forEach(s => svg.querySelectorAll(s).forEach(el => others.push({k: s, b: B(el)})));
 
@@ -2032,7 +2032,7 @@ V20_TRIP_JS = r"""
   const B = el => { const r = el.getBBox(); return {x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y + r.height}; };
   const ov = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 &&
                         Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
-  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no'];
+  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no', '.marc', '.stac', '.tie'];
   const others = [];
   SELS.forEach(s => svg.querySelectorAll(s).forEach(el => others.push({k: s, b: B(el)})));
   const vb = svg.viewBox.baseVal;
