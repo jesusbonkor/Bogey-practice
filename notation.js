@@ -148,7 +148,12 @@
       }
       // 괄호 줄·'3' 가운데 — 잉크에서 1.2칸, 오선 위쪽으로는 0.9칸보다 더 올리지 않는다
       var yl = Math.min(inkTop - 1.2, -0.9);
-      top = Math.min(top, yl - TRIP_TEXT_H / 2 - 0.1);
+      /* (v20) 괄호가 기울면 위쪽 끝이 그만큼 더 올라간다 — 첫 음→끝 음 높이차의 절반
+         (최대 1.75칸) + 괄호가 음표 밖으로 0.45칸 더 뻗는 몫 */
+      var tilt = Math.abs(run[run.length - 1][3] - run[0][3]) / 2;
+      if (tilt < 0.4) tilt = 0;
+      tilt = Math.min(1.75, tilt);
+      top = Math.min(top, yl - TRIP_TEXT_H / 2 - tilt / 2 - 0.2);
     }
     return { top: top, bot: -1e9 };
   }
@@ -459,7 +464,11 @@
      인쇄본(원보)과 같은 자리 — 셋잇단 묶음의 **위쪽**에 괄호를 두고 가운데를 끊어 '3'을 넣는다.
      · 빔이 아래에 있으면(기둥 아래) 음표 머리 위, 빔이 위에 있으면 빔 위 — 어느 쪽이든
        실제 잉크(머리·기둥·빔·스타카토·악센트)의 맨 윗끝에서 떨어뜨려 그린다.
-     · 괄호는 '3' 자리에서 끊긴 두 토막(ㄱ·ㄴ)이라 선이 '3'을 가로지르지 않는다. */
+     · 괄호는 '3' 자리에서 끊긴 두 토막(ㄱ·ㄴ)이라 선이 '3'을 가로지르지 않는다.
+     · (v20) 괄호는 빔과 **나란히 기울어진다** — 빔이 없으면 첫 음→끝 음 높이차를 따라간다.
+       기울어도 가운데 음표를 스치지 않도록 음표마다 잉크 윗끝을 따로 재어
+       가장 조이는 자리에 줄을 맞추고(잉크에서 1.15칸), 아래로 기운 끝은 오선 맨 윗줄에서
+       0.35칸 떨어뜨린다(오선 줄을 스치지 않게). */
   function tripletMarks(merged, sp, staffTop) {
     var html = [];
     var F = sp * 1.55;            // '3' 글자 크기
@@ -467,6 +476,7 @@
     var TW = F * 0.30;            // 글자 반폭
     var LW = Math.max(0.8, sp * 0.09);
     var SDX = sp * 0.506;         // 기둥 x (NH_RX·0.92)
+    var CLR = sp * 1.15;          // 괄호 줄과 잉크 윗끝 사이 목표 틈
 
     function tripText(x, cy) {
       return '<text class="tnum" x="' + n1(x) + '" y="' + n1(cy) + '" text-anchor="middle"' +
@@ -493,8 +503,8 @@
       var g = run[0].group, oneBeam = !!(g && g.beam);
       for (var q = 1; q < run.length; q++) if (run[q].group !== g) oneBeam = false;
 
-      /* 이 묶음 위쪽 잉크의 맨 윗끝 */
-      var inkTop = 1e9;
+      /* 음표마다 이 묶음의 위쪽 잉크 맨 윗끝 — 기울어진 줄이 가운데 음표를 스치지 않게 */
+      var samples = [];
       run.forEach(function (m) {
         var down = m.group ? (m.group.dir < 0) : m.stemDown;
         var t = m.y - sp * 0.42;                                  // 음표 머리 윗면
@@ -503,26 +513,59 @@
           if (m.art & 1) t = Math.min(t, m.y - sp * 1.21);
           if (m.art & 2) t = Math.min(t, m.y - sp * 1.62);
         }
-        if (oneBeam && g.beam.dir > 0) {                          // 빔이 음표 위에 있으면 빔 윗변
-          var B = g.beam, bw = sp * 0.06;
-          t = Math.min(t, Math.min(beamYAt(B, B.xA - bw), beamYAt(B, B.xB + bw)) - B.th);
-        }
-        if (t < inkTop) inkTop = t;
+        samples.push({ x: m.x, y: t });
       });
 
-      /* 괄호 줄·'3' 가운데 — 이 묶음 위쪽 잉크에서 1.2칸 위,
-         오선 위로는 0.9칸보다 더 올리지 않는다(오선 줄을 덜 가로지르게) */
-      var yLine = Math.min(inkTop - sp * 1.2, staffTop - sp * 0.9);
-      var tick = sp * 0.5, gapT = TW + sp * 0.42;
+      /* 기울기 — 빔이 있으면 빔과 나란히, 없으면 첫 음→끝 음 높이차(최대 1.75칸·0.34) */
+      var s = 0;
+      if (oneBeam) {
+        s = g.beam.slope;
+        if (g.beam.dir > 0) {                                     // 빔이 음표 위에 있으면 빔 윗변도 잰다
+          var B = g.beam, bw = sp * 0.06;
+          for (var bi = 0; bi <= 4; bi++) {
+            var bx = B.xA - bw + (B.xB - B.xA + 2 * bw) * bi / 4;
+            samples.push({ x: bx, y: beamYAt(B, bx) - B.th });
+          }
+        }
+      } else {
+        var rise0 = run[run.length - 1].y - run[0].y;
+        var span0 = Math.max(1, xR - xL);
+        if (Math.abs(rise0) >= sp * 0.4) {                        // 빔과 같은 규칙 — 거의 같은 높이면 수평
+          s = rise0 / span0;
+          var cap = Math.min(sp * 1.75, span0 * 0.34) / span0;
+          if (s > cap) s = cap;
+          if (s < -cap) s = -cap;
+        }
+      }
+
+      /* 괄호 줄: y(x) = a + s·(x - xL). 잉크마다 "a ≤ 윗끝 - 틈 - 기울기몫" 이므로
+         그중 가장 조이는 값으로 줄을 잡는다.
+         아래로 기운 쪽 끝(괄호 tick 까지)은 오선 맨 윗줄에서 0.35칸 띄어 둔다 —
+         기울어도 오선 줄을 스치지 않게. */
+      var tick = sp * 0.5;
       var x0 = xL - sp * 0.45, x1 = xR + sp * 0.45;
-      var xLp = Math.min(xm - gapT, x0 + sp * 0.2), xRp = Math.max(xm + gapT, x1 - sp * 0.2);
-      var ty = yLine + tick;                                      // 괄호 끝은 아래(음표 쪽)로
-      html.push('<g class="trip">' +
-        '<path d="M' + n1(x0) + ' ' + n1(ty) + ' L' + n1(x0) + ' ' + n1(yLine) + ' L' + n1(xLp) + ' ' + n1(yLine) +
+      var a = 1e9;
+      samples.forEach(function (q2) {
+        a = Math.min(a, q2.y - CLR - s * (q2.x - xL));
+      });
+      var xLow = s > 0 ? x1 : x0;                                 // 줄이 가장 낮은 쪽(끝)
+      a = Math.min(a, (staffTop - sp * 0.35 - tick) - s * (xLow - xL));
+      function yAt(px) { return a + s * (px - xL); }
+
+      var gapT = TW + sp * 0.42 + Math.abs(s) * TH;               // 기울면 '3' 좌우를 그만큼 더 벌린다
+      /* 두 토막은 '3' 양옆까지 뻗되, 묶음이 좁으면 0.2칸은 남긴다 (v19: min/max가 뒤집혀 왼쪽이 토막났음) */
+      var xLp = Math.max(xm - gapT, x0 + sp * 0.2), xRp = Math.min(xm + gapT, x1 - sp * 0.2);
+      var y0 = yAt(x0), y1 = yAt(x1), yLp = yAt(xLp), yRp = yAt(xRp), yc = yAt(xm);
+      html.push('<g class="trip" data-slope="' + s.toFixed(4) + '"' +
+        ' data-x0="' + n1(x0) + '" data-y0="' + n1(y0) + '"' +
+        ' data-x1="' + n1(x1) + '" data-y1="' + n1(y1) + '">' +
+        '<path d="M' + n1(x0) + ' ' + n1(y0 + tick) + ' L' + n1(x0) + ' ' + n1(y0) +
+        ' L' + n1(xLp) + ' ' + n1(yLp) +
         '" fill="none" stroke="currentColor" stroke-width="' + LW.toFixed(2) + '" stroke-linecap="round"/>' +
-        '<path d="M' + n1(xRp) + ' ' + n1(yLine) + ' L' + n1(x1) + ' ' + n1(yLine) + ' L' + n1(x1) + ' ' + n1(ty) +
+        '<path d="M' + n1(xRp) + ' ' + n1(yRp) + ' L' + n1(x1) + ' ' + n1(y1) +
+        ' L' + n1(x1) + ' ' + n1(y1 + tick) +
         '" fill="none" stroke="currentColor" stroke-width="' + LW.toFixed(2) + '" stroke-linecap="round"/>' +
-        tripText(xm, yLine) + '</g>');
+        tripText(xm, yc) + '</g>');
     }
     return html.join('');
   }

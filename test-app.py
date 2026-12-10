@@ -2023,6 +2023,132 @@ def v19(b):
         ctx.close()
 
 
+# ── 셋잇단 괄호 기울기 (v20) ──
+V20_TRIP_JS = r"""
+() => {
+  const svg = document.querySelector('#staffTrack svg');
+  if (!svg) return {err: 'no-svg'};
+  const geo = window.__bogey.staff.geo, sp = geo.sp;
+  const B = el => { const r = el.getBBox(); return {x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y + r.height}; };
+  const ov = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.05 &&
+                        Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.05;
+  const SELS = ['.stem', '.beam', '.nh', '.ledger', '.bl', '.rest', '.dot', '.acc', '.mark', '.ending', '.dyn', '.bar-no'];
+  const others = [];
+  SELS.forEach(s => svg.querySelectorAll(s).forEach(el => others.push({k: s, b: B(el)})));
+  const vb = svg.viewBox.baseVal;
+  const num = d => (d.match(/-?\d+(\.\d+)?/g) || []).map(Number);
+
+  const rows = [], bad = [];
+  let hits = 0, clipped = 0, tilted = 0, flat = 0;
+  [...svg.querySelectorAll('.trip')].forEach(grp => {
+    const txt = grp.querySelector('text');
+    const paths = [...grp.querySelectorAll('path')];
+    const sys = grp.closest('.sys');
+    const bar = +sys.dataset.bars.split('-')[0];
+    const staffTop = Math.min(...[...sys.querySelectorAll('.sl line')].map(l => B(l).y0));
+    const x0 = +grp.dataset.x0, y0 = +grp.dataset.y0, x1 = +grp.dataset.x1, y1 = +grp.dataset.y1;
+    const slope = +grp.dataset.slope;
+    // 1) 줄 두 토막의 실제 기하 — 왼쪽은 끝 두 점, 오른쪽은 첫 두 점
+    const L = num(paths[0].getAttribute('d')), R = num(paths[1].getAttribute('d'));
+    const sL = (L[5] - L[3]) / (L[4] - L[2]);
+    const sR = (R[3] - R[1]) / (R[2] - R[0]);
+    if (Math.abs(sL - slope) > 0.02 || Math.abs(sR - slope) > 0.02)
+      bad.push({bar, why: 'path-slope', sL: +sL.toFixed(3), sR: +sR.toFixed(3), slope});
+    if (Math.abs((y1 - y0) - slope * (x1 - x0)) > 0.6)
+      bad.push({bar, why: 'end-not-on-line', dy: +(y1 - y0).toFixed(1), slope});
+    // 2) 괄호 밑 음표들의 윤곽 — 괄호 양끝 안쪽(0.45칸)에 중심이 있는 음표 머리
+    const nh = [...sys.querySelectorAll('.nh')].map(B)
+      .filter(n => { const cx = (n.x0 + n.x1) / 2; return cx > x0 + sp * 0.4 && cx < x1 - sp * 0.4; })
+      .sort((a, b) => a.x0 - b.x0);
+    const cy = nh.map(n => (n.y0 + n.y1) / 2);
+    const rise = cy.length > 1 ? cy[cy.length - 1] - cy[0] : 0;
+    const sExp = rise / Math.max(1, (x1 - x0) - sp * 0.9);
+    // 3) 기울기가 음높이 흐름과 같은 쪽·같은 크기인가
+    if (Math.abs(rise) < sp * 0.4) {
+      flat++;
+      if (Math.abs(slope) > 0.005) bad.push({bar, why: 'flat-run-but-tilted', slope});
+    } else {
+      tilted++;
+      if (Math.sign(slope) !== Math.sign(sExp))
+        bad.push({bar, why: 'wrong-direction', slope, sExp: +sExp.toFixed(3), rise: +(rise / sp).toFixed(2)});
+      else if (Math.abs(slope - sExp) > 0.02 + 0.12 * Math.abs(sExp))
+        bad.push({bar, why: 'slope-mismatch', slope, sExp: +sExp.toFixed(3), rise: +(rise / sp).toFixed(2)});
+    }
+    // 4) 음표 머리·오선과의 틈
+    let minGap = 1e9, staffGap = 1e9;
+    nh.forEach(n => {
+      const cx = (n.x0 + n.x1) / 2;
+      const yl = y0 + slope * (cx - x0);
+      minGap = Math.min(minGap, (n.y0 - yl) / sp);
+    });
+    staffGap = (staffTop - (Math.max(y0, y1) + sp * 0.5)) / sp;   // tick 끝과 오선 윗줄
+    if (minGap < 0.85) bad.push({bar, why: 'too-close-to-note', gap: +minGap.toFixed(2)});
+    if (staffGap < 0.25) bad.push({bar, why: 'touches-staff', gap: +staffGap.toFixed(2)});
+    // 5) 겹침·잘림
+    const bt = B(txt);
+    let h = 0;
+    paths.map(B).forEach(p => others.forEach(o => { if (ov(p, o.b)) { hits++; h++; } }));
+    others.forEach(o => { if (ov(bt, o.b)) { hits++; h++; } });
+    if (bt.y0 < 0 || bt.y1 > vb.height) clipped++;
+    rows.push({bar, slope: +slope.toFixed(3), sExp: +sExp.toFixed(3), riseSp: +(rise / sp).toFixed(2),
+               notes: nh.length, minGapSp: +minGap.toFixed(2), staffGapSp: +staffGap.toFixed(2), h});
+  });
+  const part = window.__bogey.scoreData.parts[window.__bogey.state.part];
+  const runs = [];
+  (part ? part.bars : []).forEach((bar, bi) => {
+    const evs = bar.filter(e => e[0] === 0 && e[7]);
+    let i = 0;
+    while (i < evs.length) {
+      let j = i;
+      while (j + 1 < evs.length && Math.floor(evs[j + 1][1] / 4) === Math.floor(evs[i][1] / 4)) j++;
+      if (j - i + 1 >= 2) runs.push({bar: bi + 1, n: j - i + 1, steps: evs.slice(i, j + 1).map(e => e[3])});
+      i = j + 1;
+    }
+  });
+  // 데이터에도 기울어야 할 묶음(첫 음→끝 음 1칸 이상)이 있는가
+  const wantTilt = runs.filter(r => Math.abs(r.steps[r.steps.length - 1] - r.steps[0]) / 2 >= 0.5).length;
+  return {part: window.__bogey.state.part, sp: +sp.toFixed(2), trips: rows.length, runs: runs.length,
+          tilted, flat, wantTilt, hits, clipped, rows, bad: bad.slice(0, 8), nbad: bad.length};
+}
+"""
+def v20(b):
+    """v20: 셋잇단 괄호가 빔·음높이 흐름을 따라 기울어지는가 —
+    그려진 줄의 실제 기울기가 음표 윤관과 같은 쪽·같은 크기이고, 음표·오선과 겹치지 않는가."""
+    print("\n== v20 셋잇단 괄호 기울기 (20·24·26마디) ==")
+    plan = [(360, 760, PARTS, "세로 360×760"),
+            (500, 235, ["euph1", "tbn", "tuba", "tpt1"], "가로 500×235"),
+            (385, 162, ["euph1", "tbn", "tuba", "tpt1"], "가로 385×162")]
+    for w, h, parts, tag in plan:
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2,
+                            locale="ko-KR", is_mobile=(w < 400), has_touch=True)
+        pg = ctx.new_page()
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        goto(pg, BASE)
+        pg.click("#startBtn")
+        pg.wait_for_timeout(650)
+        tot_tilt = 0
+        for pid in parts:
+            pick_part(pg, pid, 400)
+            d = pg.evaluate(V20_TRIP_JS)
+            print("   ", tag, pid, {k: d.get(k) for k in ("sp", "trips", "runs", "tilted", "flat", "wantTilt", "hits", "clipped", "nbad")})
+            for r in d.get("rows", []):
+                print("      ", r)
+            say(f"{tag} {pid}: 괄호 {d['trips']}개가 음표 윤곽과 같은 쪽으로 기움(기운 괄호 {d['tilted']}개)",
+                d["trips"] == d["runs"] and d["tilted"] == d["wantTilt"], (d["tilted"], d["wantTilt"]))
+            say(f"{tag} {pid}: 그려진 줄의 실제 기울기가 음표 윤관과 같음(방향·크기)",
+                not any(x.get("why") in ("wrong-direction", "slope-mismatch", "flat-run-but-tilted", "path-slope", "end-not-on-line") for x in d["bad"]), d["bad"])
+            say(f"{tag} {pid}: 괄호가 음표에서 0.85칸 이상·오선 윗줄에서 0.25칸 이상 떨어짐",
+                not any(x.get("why") in ("too-close-to-note", "touches-staff") for x in d["bad"]), d["bad"])
+            say(f"{tag} {pid}: 기운 괄호도 기둥·빔·음표·오선과 겹침 0", d["hits"] == 0 and d["nbad"] == 0, (d["hits"], d["bad"]))
+            say(f"{tag} {pid}: 괄호가 단 위아래로 잘리지 않음", d["clipped"] == 0, d["clipped"])
+            tot_tilt += d["tilted"]
+        say(f"{tag}: 기운 괄호를 실제로 재었음(모두 {tot_tilt}개)", tot_tilt >= (2 if w == 360 else 4), tot_tilt)
+        say(f"{tag}: 기울기 검사 콘솔 오류 0건", not errs, errs[:3])
+        ctx.close()
+
+
 def run():
     import serve_bogey
     serve_bogey.start(8813)
@@ -2044,6 +2170,7 @@ def run():
         v18(b)
         v18_settings(b)
         v19(b)
+        v20(b)
         b.close()
     print("\n" + ("모두 통과" if not fails else f"실패 {len(fails)}건:\n- " + "\n- ".join(fails)))
     return 1 if fails else 0
